@@ -27,6 +27,8 @@ import androidx.core.content.FileProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.textfield.TextInputLayout;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -254,16 +256,37 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         updateSummary(all);
     }
 
+    /** 当前使用的老币→人民币汇率（优先取飞防核算里最近一次锁定的汇率，没有就按 3400）。 */
+    private double rateLak() {
+        try {
+            String li = getSharedPreferences("profit", MODE_PRIVATE).getString("lastInput", null);
+            if (li != null) {
+                double r = new org.json.JSONObject(li).optDouble("rate", 0);
+                if (r > 0) return r;
+            }
+        } catch (Exception ignored) {
+        }
+        return 3400;
+    }
+
     private void updateSummary(List<Entry> all) {
         String month = new SimpleDateFormat("yyyy-MM", Locale.CHINA).format(new Date());
+        double rate = rateLak();
         double in = 0, out = 0;
+        int lakCnt = 0;
         for (Entry e : all) {
             if (e.date.startsWith(month)) {
-                if (e.type == 1) in += e.amount;
-                else out += e.amount;
+                if (e.cur == 1) lakCnt++;
+                double yuan = e.cur == 1 ? e.amount / rate : e.amount;
+                if (e.type == 1) in += yuan;
+                else out += yuan;
             }
         }
-        tvMonth.setText(new SimpleDateFormat("yyyy年M月", Locale.CHINA).format(new Date()) + " · 结余");
+        String title = new SimpleDateFormat("yyyy年M月", Locale.CHINA).format(new Date()) + " · 结余";
+        if (lakCnt > 0) {
+            title += "（老币按 " + (rate == Math.rint(rate) ? String.valueOf((long) rate) : String.format(Locale.CHINA, "%.2f", rate)) + " 折元）";
+        }
+        tvMonth.setText(title);
         tvBalance.setText(String.format(Locale.CHINA, "%.2f", in - out));
         tvIn.setText(String.format(Locale.CHINA, "%.2f", in));
         tvOut.setText(String.format(Locale.CHINA, "%.2f", out));
@@ -296,8 +319,14 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         View view = getLayoutInflater().inflate(R.layout.dialog_entry, null);
         final Button btnDate = view.findViewById(R.id.btn_date);
         final RadioGroup rg = view.findViewById(R.id.rg_type);
+        final RadioGroup rgCur = view.findViewById(R.id.rg_cur);
+        final TextInputLayout tilAmount = view.findViewById(R.id.til_amount);
         final EditText etAmount = view.findViewById(R.id.et_amount);
         final EditText etContent = view.findViewById(R.id.et_content);
+
+        rgCur.setOnCheckedChangeListener((g, id) ->
+                tilAmount.setHint(id == R.id.rb_cur_lak ? "金额（老币·基普）" : "金额（人民币·元）"));
+        tilAmount.setHint("金额（人民币·元）");
 
         dlgPhotos.clear();
         if (old != null) dlgPhotos.addAll(old.photoList());
@@ -313,6 +342,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             } catch (Exception ignored) {
             }
             rg.check(old.type == 1 ? R.id.rb_income : R.id.rb_expense);
+            rgCur.check(old.cur == 1 ? R.id.rb_cur_lak : R.id.rb_cur_cny);
+            tilAmount.setHint(old.cur == 1 ? "金额（老币·基普）" : "金额（人民币·元）");
             etAmount.setText(String.format(Locale.CHINA, "%.2f", old.amount));
             etContent.setText(old.content);
         }
@@ -349,12 +380,13 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                         return;
                     }
                     int type = rg.getCheckedRadioButtonId() == R.id.rb_income ? 1 : 0;
+                    int cur = rgCur.getCheckedRadioButtonId() == R.id.rb_cur_lak ? 1 : 0;
                     String date = sdf.format(cal.getTime());
                     String packed = Entry.pack(dlgPhotos);
                     if (old == null) {
-                        db.insert(date, type, amount, content, packed);
+                        db.insert(date, type, amount, content, packed, cur);
                     } else {
-                        db.update(old.id, date, type, amount, content, packed);
+                        db.update(old.id, date, type, amount, content, packed, cur);
                         for (String p : old.photoList()) {
                             if (!dlgPhotos.contains(p)) deletePhoto(p);
                         }
@@ -406,8 +438,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             String name = "记账本_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".xlsx";
             File file = new File(dir, name);
             List<Object[]> rows = new ArrayList<>();
-            rows.add(new Object[]{"日期", "类型", "金额", "内容", "发票"});
+            rows.add(new Object[]{"日期", "类型", "金额", "内容", "发票", "币种"});
             List<XlsxWriter.Img> imgs = new ArrayList<>();
+            double rate = rateLak();
             double in = 0, out = 0;
             int r = 1;
             for (Entry e : data) {
@@ -449,14 +482,15 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 for (XlsxWriter.Img im : rowImgs) im.rowHt = rowImgs.size() * 82;
                 imgs.addAll(rowImgs);
                 String mark = ps.isEmpty() ? "无" : ps.size() + "张";
-                rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content, mark});
-                if (e.type == 1) in += e.amount;
-                else out += e.amount;
+                rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content, mark, e.cur == 1 ? "老币" : "人民币"});
+                double yuan = e.cur == 1 ? e.amount / rate : e.amount;
+                if (e.type == 1) in += yuan;
+                else out += yuan;
                 r++;
             }
-            rows.add(new Object[]{"合计", "收入", in, "", ""});
-            rows.add(new Object[]{"合计", "支出", out, "", ""});
-            rows.add(new Object[]{"合计", "结余", in - out, "", ""});
+            rows.add(new Object[]{"合计（折人民币）", "收入", in, "老币按 " + rate + " 折元", "", ""});
+            rows.add(new Object[]{"合计（折人民币）", "支出", out, "老币按 " + rate + " 折元", "", ""});
+            rows.add(new Object[]{"合计（折人民币）", "结余", in - out, "老币按 " + rate + " 折元", "", ""});
             XlsxWriter.write(file, "记账", rows, imgs);
 
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
@@ -517,7 +551,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     if (ir.row == i && ir.col == 4) refs.add(ir);
                 }
                 Collections.sort(refs, (x, y) -> Long.compare(x.offY, y.offY));
-                pending.add(new Object[]{r[0], "收入".equals(r[1]) ? 1 : 0, amt, r[3], refs});
+                int cur = r.length >= 6 && "老币".equals(r[5]) ? 1 : 0;
+                pending.add(new Object[]{r[0], "收入".equals(r[1]) ? 1 : 0, amt, r[3], refs, cur});
                 photoCount += refs.size();
             }
             if (pending.isEmpty()) {
@@ -548,7 +583,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                                 } catch (Exception ignored) {
                                 }
                             }
-                            db.insert((String) p[0], (Integer) p[1], (Double) p[2], (String) p[3], Entry.pack(names));
+                            db.insert((String) p[0], (Integer) p[1], (Double) p[2], (String) p[3], Entry.pack(names), (Integer) p[5]);
                             done++;
                         }
                         reload();
