@@ -29,16 +29,7 @@ jobs:
             curl -L -A "Mozilla/5.0" --fail --retry 3 -o /tmp/icon.webp 'https://aka.doubaocdn.com/s/ybAdZ3l9KO' || true
             python3 -m pip install --quiet --disable-pip-version-check --break-system-packages pillow || python3 -m pip install --quiet --user --break-system-packages pillow || true
             if [ -s /tmp/icon.webp ] && python3 -c "import PIL" 2>/dev/null; then
-              python3 -c "
-from PIL import Image
-import os
-im = Image.open('/tmp/icon.webp').convert('RGBA')
-for s,d in [(48,'mdpi'),(72,'hdpi'),(96,'xhdpi'),(144,'xxhdpi'),(192,'xxxhdpi')]:
-    p='app/src/main/res/drawable-'+d
-    os.makedirs(p, exist_ok=True)
-    im.resize((s,s), Image.LANCZOS).save(p+'/ic_launcher.png')
-print('ICON_GENERATED')
-" || true
+              python3 -c "from PIL import Image; import os; im=Image.open('/tmp/icon.webp').convert('RGBA'); [(os.makedirs('app/src/main/res/drawable-'+d, exist_ok=True), im.resize((s,s), Image.LANCZOS).save('app/src/main/res/drawable-'+d+'/ic_launcher.png')) for s,d in [(48,'mdpi'),(72,'hdpi'),(96,'xhdpi'),(144,'xxhdpi'),(192,'xxxhdpi')]]; print('ICON_GENERATED')" || true
             fi
             if [ -f "$ICON" ]; then
               rm -f app/src/main/res/drawable/ic_launcher.xml
