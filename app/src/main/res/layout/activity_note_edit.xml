@@ -31,9 +31,24 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
+            android:singleLine="true"
             android:text="自动保存已开启"
             android:textColor="@color/text_sub"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btn_note_tag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_badge"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp"
+            android:text="标签"
+            android:textColor="@color/text_main"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/btn_note_done"
@@ -226,6 +241,62 @@
                 android:text="拍照"
                 android:textColor="@color/text_main"
                 android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tb_audio"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_badge"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:text="录音"
+                android:textColor="@color/text_main"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tb_file"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_badge"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:text="文件"
+                android:textColor="@color/text_main"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tb_loc"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_badge"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:text="位置"
+                android:textColor="@color/text_main"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tb_link"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_badge"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:text="链接"
+                android:textColor="@color/text_main"
+                android:textSize="14sp" />
         </LinearLayout>
     </HorizontalScrollView>
 
@@ -265,7 +336,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingBottom="10dp"
-        android:text="提示：先选中文字再点格式按钮；点待办行开头的 ☐ 可勾选/取消；点图片可前移、后移、删除"
+        android:text="提示：先选中文字再点格式；点 ☐ 勾选待办；点图片可编辑/移动/删除；点录音、文件、位置、链接可播放/打开"
         android:textColor="@color/text_sub"
         android:textSize="11sp" />
 </LinearLayout>
