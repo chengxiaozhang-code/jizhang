@@ -27,12 +27,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 飞防单次作业真实利润核算（最终版规则 + v1.9）
+ * 飞防单次作业真实利润核算（最终版规则 + v2.0）
  * 单次真实利润 = 客户营收 - 当天固定成本 - 当天变动成本
- * v1.9：员工改名录制（逐人姓名/国籍/月底薪/出勤），底薪=出勤者月薪合计÷30；
+ * v1.9：员工逐人姓名/国籍/月底薪/出勤，底薪=出勤者月薪合计÷30；
  * 电池固定 65升=1循环（打一桶水一循环），用水量必填；不再手填循环数。
- * 提成：中国1元/亩/人、老挝0.5元/亩/人；飞机46.58元/架/天；老挝底薪按当日锁定汇率折人民币。
- * 金额逐项保留两位小数后求和，与锁定基准示例一致（本地测试 27/27）。
+ * v2.0：提成改为员工名册里逐人填写（元/亩）；当天提成 = 作业亩数 × 出勤员工提成之和。
+ * 飞机46.58元/架/天；老挝底薪按当日锁定汇率折人民币。
+ * 金额逐项保留两位小数后求和，与锁定基准示例一致（本地测试 39/39）。
  */
 public class ProfitActivity extends AppCompatActivity {
 
@@ -88,21 +89,23 @@ public class ProfitActivity extends AppCompatActivity {
         List<EmployeeDbHelper.Emp> on = edb.queryOnduty();
         edb.close();
         int cn = 0, lao = 0;
-        double cnM = 0, laoK = 0;
+        double cnM = 0, laoK = 0, cnC = 0, laoC = 0;
         for (EmployeeDbHelper.Emp e : on) {
             if (e.country == 0) {
                 cn++;
                 cnM += e.salary;
+                cnC += e.comm;
             } else {
                 lao++;
                 laoK += e.salary;
+                laoC += e.comm;
             }
         }
         if (on.isEmpty()) {
-            tvEmpSummary.setText("当前无出勤员工：底薪/提成按0算。点「员工管理」添加人员与底薪。");
+            tvEmpSummary.setText("当前无出勤员工：底薪/提成按0算。点「员工管理」添加人员、底薪与提成。");
         } else {
-            tvEmpSummary.setText("今日出勤：中国 " + cn + " 人（月底薪合计 " + f(cnM) + " 元），老挝 "
-                    + lao + " 人（月底薪合计 " + f(laoK) + " 基普）");
+            tvEmpSummary.setText("今日出勤：中国 " + cn + " 人（月底薪合计 " + f(cnM) + " 元，提成合计 " + f(cnC)
+                    + " 元/亩），老挝 " + lao + " 人（月底薪合计 " + f(laoK) + " 基普，提成合计 " + f(laoC) + " 元/亩）");
         }
     }
 
@@ -152,6 +155,7 @@ public class ProfitActivity extends AppCompatActivity {
         edb.close();
         List<Double> cnList = new ArrayList<>();
         List<Double> laoList = new ArrayList<>();
+        List<Double> commList = new ArrayList<>();
         double cnM = 0, laoK = 0;
         for (EmployeeDbHelper.Emp e : on) {
             if (e.country == 0) {
@@ -161,11 +165,14 @@ public class ProfitActivity extends AppCompatActivity {
                 laoList.add(e.salary);
                 laoK += e.salary;
             }
+            commList.add(e.comm);
         }
         double[] cnArr = new double[cnList.size()];
         for (int i = 0; i < cnArr.length; i++) cnArr[i] = cnList.get(i);
         double[] laoArr = new double[laoList.size()];
         for (int i = 0; i < laoArr.length; i++) laoArr[i] = laoList.get(i);
+        double[] commArr = new double[commList.size()];
+        for (int i = 0; i < commArr.length; i++) commArr[i] = commList.get(i);
         double planes = num(R.id.et_planes);
         double travel = num(R.id.et_travel);
         double fuel = num(R.id.et_fuel);
@@ -175,7 +182,7 @@ public class ProfitActivity extends AppCompatActivity {
 
         ProfitCalc.R r;
         try {
-            r = ProfitCalc.calc(mu, byMu, priceMu, liters, priceLiter, rate, cnArr, laoArr, planes,
+            r = ProfitCalc.calc(mu, byMu, priceMu, liters, priceLiter, rate, cnArr, laoArr, commArr, planes,
                     travel, fuel, toll, fine, other);
         } catch (IllegalArgumentException ex) {
             toast(ex.getMessage());
@@ -196,6 +203,7 @@ public class ProfitActivity extends AppCompatActivity {
             lastInput.put("laoCount", r.laoCount);
             lastInput.put("cnMonthly", cnM);
             lastInput.put("laoKipMonthly", laoK);
+            lastInput.put("commRate", r.commRate);
             lastInput.put("travel", r.travel);
             lastInput.put("fuel", r.fuel);
             lastInput.put("toll", r.toll);
@@ -253,7 +261,12 @@ public class ProfitActivity extends AppCompatActivity {
         s.append("中国员工底薪：").append(f(r.optDouble("cnBase", 0))).append(" 元\n");
         s.append("老挝员工底薪：").append(f(r.optDouble("laoBase", 0))).append(" 元（汇率 ")
                 .append(f(in.optDouble("rate", 0))).append(" 基普/元）\n");
-        s.append("员工提成：").append(f(r.optDouble("commission", 0))).append(" 元\n");
+        s.append("员工提成：").append(f(r.optDouble("commission", 0))).append(" 元");
+        if (in.has("commRate")) {
+            s.append("（出勤员工提成合计 ").append(numStr(in.optDouble("commRate", 0))).append(" 元/亩 × ")
+                    .append(f(in.optDouble("mu", 0))).append(" 亩）");
+        }
+        s.append("\n");
         s.append("飞机折旧：").append(f(r.optDouble("planeDep", 0))).append(" 元\n");
         s.append("电池折旧：").append(f(r.optDouble("batteryDep", 0)));
         if (r.has("cyclesUsed")) {
