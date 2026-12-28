@@ -22,19 +22,23 @@ jobs:
           gradle-version: '8.9'
       - name: Decode signing key
         run: base64 -d keystore.b64 > app/jizhang.jks
-      - name: Ensure app icon
+      - name: App icon (best effort)
         run: |
-          ICON=app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-          if [ ! -f "$ICON" ]; then
-            mkdir -p app/src/main/res/mipmap-xxxhdpi
-            curl -L --fail --retry 3 -o /tmp/icon.webp 'https://aka.doubaocdn.com/s/ybAdZ3l9KO'
-            ffmpeg -y -loglevel error -i /tmp/icon.webp -vf "scale=192:192:flags=lanczos" "$ICON"
-            ls -l "$ICON"
-            git config user.email "actions@users.noreply.github.com"
-            git config user.name "github-actions"
-            git add "$ICON"
-            git commit -m "加入APP图标 [skip ci]" || true
-            git push || true
+          DL=/tmp/icon.webp
+          if curl -L -A "Mozilla/5.0" --fail --retry 3 -o "$DL" 'https://aka.doubaocdn.com/s/ybAdZ3l9KO' || wget -q -O "$DL" 'https://aka.doubaocdn.com/s/ybAdZ3l9KO'; then
+            ls -l "$DL"
+            mkdir -p app/src/main/res/drawable-xxxhdpi
+            if command -v ffmpeg >/dev/null && ffmpeg -y -loglevel error -i "$DL" -vf "scale=192:192:flags=lanczos" app/src/main/res/drawable-xxxhdpi/ic_launcher.png; then
+              rm -f app/src/main/res/drawable/ic_launcher.xml
+              echo ICON_OK_FFMPEG
+            elif command -v convert >/dev/null && convert "$DL" -resize 192x192 app/src/main/res/drawable-xxxhdpi/ic_launcher.png; then
+              rm -f app/src/main/res/drawable/ic_launcher.xml
+              echo ICON_OK_CONVERT
+            else
+              echo ICON_FAIL_TOOL
+            fi
+          else
+            echo ICON_FAIL_DOWNLOAD
           fi
       - name: Build
         run: gradle assembleDebug --no-daemon
