@@ -10,13 +10,26 @@ android {
         applicationId "com.afeng.jizhang"
         minSdk 26
         targetSdk 34
-        versionCode 7
-        versionName "1.6"
+        versionCode 8
+        versionName "1.7"
+    }
+
+    signingConfigs {
+        fixed {
+            storeFile file('jizhang.jks')
+            storePassword 'jizhang2026'
+            keyAlias 'jizhang'
+            keyPassword 'jizhang2026'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.fixed
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.fixed
         }
     }
 
