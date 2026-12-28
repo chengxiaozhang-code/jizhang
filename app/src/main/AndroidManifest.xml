@@ -37,6 +37,11 @@
             android:label="编辑笔记"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".EmployeeActivity"
+            android:exported="false"
+            android:label="员工管理" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
