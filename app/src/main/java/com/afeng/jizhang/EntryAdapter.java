@@ -37,7 +37,7 @@ public class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.VH> {
     @Override
     public void onBindViewHolder(@NonNull VH h, int position) {
         Entry e = data.get(position);
-        h.date.setText(e.date);
+        h.date.setText(e.photo != null ? e.date + "　📷发票" : e.date);
         h.content.setText(e.content);
         if (e.type == 1) {
             h.amount.setText(String.format(Locale.CHINA, "+%.2f", e.amount));

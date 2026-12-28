@@ -48,4 +48,11 @@
         android:layout_marginTop="8dp"
         android:hint="内容（如：农药采购、飞防作业收入）"
         android:inputType="text" />
+
+    <Button
+        android:id="@+id/btn_photo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="添加发票照片" />
 </LinearLayout>
