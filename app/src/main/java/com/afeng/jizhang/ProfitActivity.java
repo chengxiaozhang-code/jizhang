@@ -30,12 +30,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 飞防单次作业真实利润核算（v3.0）
+ * 飞防单次作业真实利润核算（v3.1）
  * 单次真实利润 = 客户营收 - 当天固定成本 - 当天变动成本
  * - 每个输入项下面都有填写提示；按收费方式动态提示“必填/不用填”。
  * - 进入页面、改日期、点“重新从记账本带入”时，自动把记账本当天（同一天）的支出按内容关键词填入变动成本：
  *   含“油”→油费；含“过路/高速/路费/收费站”→过路费；含“罚”→罚款；含“差旅/出差”→差旅费；其余→其他直接费用。
  *   收入不进变动成本（营收按亩数×每亩单价 或 水量×每升单价算）。
+ * - v3.1：记账本条目分人民币(元)和老币(基普)；老币支出按当日锁定汇率（基普/元）折成人民币后再汇总，改汇率自动重算。
  * - 电池：65 升=1循环，1循环 4 元（用水量必填）。
  * - 员工名册：底薪=出勤者月薪合计÷30；提成=亩数×每个出勤员工自己的提成（元/亩）相加。
  */
@@ -50,6 +51,7 @@ public class ProfitActivity extends AppCompatActivity {
     private TextView tvBookSummary;
     private JSONObject lastInput;
     private JSONObject lastResult;
+    private boolean suppressRateRefill = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,6 +72,14 @@ public class ProfitActivity extends AppCompatActivity {
                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show());
         RadioGroup rgMode = findViewById(R.id.rg_mode);
         rgMode.setOnCheckedChangeListener((g, id) -> updateModeHints());
+        // v3.1：改了汇率（老币→人民币）就按新汇率重新折算记账本里的老币支出
+        et(R.id.et_rate).addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (!suppressRateRefill) autoFillFromBook();
+            }
+        });
         findViewById(R.id.btn_book_reload).setOnClickListener(v -> {
             autoFillFromBook();
             toast("已按记账本重新带入变动成本");
@@ -82,6 +92,8 @@ public class ProfitActivity extends AppCompatActivity {
                 startActivity(new Intent(this, EmployeeActivity.class)));
 
         updateModeHints();
+        TextView hRate = findViewById(R.id.tv_hint_rate);
+        hRate.setText("老挝员工底薪、以及记账本里的老币（基普）支出，都按这个汇率折成人民币（基普÷汇率）。没有老挝员工也没记老币时不用改，保持 3400 就行；改这个数会自动重算变动成本；不能填 0。");
 
         SharedPreferences sp = getSharedPreferences("profit", MODE_PRIVATE);
         String last = sp.getString("lastInput", null);
@@ -134,34 +146,36 @@ public class ProfitActivity extends AppCompatActivity {
         return 4;
     }
 
-    /** 把记账本当天（当前所选日期）的每一笔支出按内容分类，自动填进变动成本 5 项。 */
+    /** 把记账本当天（当前所选日期）的每一笔支出按内容分类，自动填进变动成本 5 项。老币(基普)支出按当日锁定汇率折成人民币。 */
     private void autoFillFromBook() {
         String date = sdf.format(cal.getTime());
+        double rate = num(R.id.et_rate);
+        if (rate <= 0) rate = 3400;
         DbHelper h = new DbHelper(this);
         List<Entry> list = h.queryByDate(date);
         h.close();
-        double travel = 0, fuel = 0, toll = 0, fine = 0, other = 0;
+        // 0差旅 1油费 2过路 3罚款 4其他
+        double[] yuan = new double[5];
+        double[] lakOrig = new double[5];
+        int[] lakCnt = new int[5];
         int expCnt = 0, incCnt = 0;
-        double incSum = 0;
         for (Entry e : list) {
             if (e.type == 1) {
                 incCnt++;
-                incSum += e.amount;
                 continue;
             }
             expCnt++;
             int c = classifyBookContent(e.content);
-            if (c == 0) travel += e.amount;
-            else if (c == 1) fuel += e.amount;
-            else if (c == 2) toll += e.amount;
-            else if (c == 3) fine += e.amount;
-            else other += e.amount;
+            if (e.cur == 1) {
+                yuan[c] += e.amount / rate;
+                lakOrig[c] += e.amount;
+                lakCnt[c]++;
+            } else {
+                yuan[c] += e.amount;
+            }
         }
-        travel = ProfitCalc.r2(travel);
-        fuel = ProfitCalc.r2(fuel);
-        toll = ProfitCalc.r2(toll);
-        fine = ProfitCalc.r2(fine);
-        other = ProfitCalc.r2(other);
+        for (int i = 0; i < 5; i++) yuan[i] = ProfitCalc.r2(yuan[i]);
+        double travel = yuan[0], fuel = yuan[1], toll = yuan[2], fine = yuan[3], other = yuan[4];
         et(R.id.et_travel).setText(numStr(travel));
         et(R.id.et_fuel).setText(numStr(fuel));
         et(R.id.et_toll).setText(numStr(toll));
@@ -172,16 +186,25 @@ public class ProfitActivity extends AppCompatActivity {
         if (list.isEmpty()) {
             sb.append("记账本 ").append(date).append(" 还没有记账：变动成本 5 项先都按 0，可以直接手填。");
         } else {
+            int lakTotal = 0;
+            double lakTotalAmt = 0;
+            for (int i = 0; i < 5; i++) {
+                lakTotal += lakCnt[i];
+                lakTotalAmt += lakOrig[i];
+            }
             double total = ProfitCalc.r2(travel + fuel + toll + fine + other);
-            sb.append("已从记账本带入 ").append(date).append(" 的支出 ").append(expCnt).append(" 笔，共 ")
-                    .append(numStr(total)).append(" 元：");
-            sb.append("差旅 ").append(numStr(travel)).append("、油费 ").append(numStr(fuel))
+            sb.append("已从记账本带入 ").append(date).append(" 的支出 ").append(expCnt).append(" 笔，折人民币共 ")
+                    .append(numStr(total)).append(" 元");
+            if (lakTotal > 0) {
+                sb.append("（其中老币 ").append(lakTotal).append(" 笔共 ").append(numStr(ProfitCalc.r2(lakTotalAmt)))
+                        .append(" 基普，按汇率 ").append(numStr(rate)).append(" 折成人民币）");
+            }
+            sb.append("：差旅 ").append(numStr(travel)).append("、油费 ").append(numStr(fuel))
                     .append("、过路 ").append(numStr(toll)).append("、罚款 ").append(numStr(fine))
                     .append("、其他 ").append(numStr(other)).append("。\n");
             sb.append("分类规则（按记账内容里的字自动认）：带“油”→油费；带“过路/高速/路费/收费站”→过路费；带“罚”→罚款；带“差旅/出差”→差旅费；其余→其他。自动带入后可以手改。");
             if (incCnt > 0) {
-                sb.append("\n另有 ").append(incCnt).append(" 笔收入共 ").append(numStr(ProfitCalc.r2(incSum)))
-                        .append(" 元，不计入变动成本（营收按上面的亩数/水量单价算）。");
+                sb.append("\n另有 ").append(incCnt).append(" 笔收入不计入变动成本（营收按上面的亩数/水量单价算）。");
             }
         }
         tvBookSummary.setText(sb.toString());
@@ -488,6 +511,7 @@ public class ProfitActivity extends AppCompatActivity {
     }
 
     private void applyInput(JSONObject in, boolean withDate) {
+        suppressRateRefill = true;
         if (withDate) {
             try {
                 cal.setTime(sdf.parse(in.optString("date", sdf.format(new Date()))));
@@ -508,6 +532,7 @@ public class ProfitActivity extends AppCompatActivity {
         et(R.id.et_toll).setText(numStr(in.optDouble("toll", 0)));
         et(R.id.et_fine).setText(numStr(in.optDouble("fine", 0)));
         et(R.id.et_other).setText(numStr(in.optDouble("other", 0)));
+        suppressRateRefill = false;
         updateModeHints();
     }
 
