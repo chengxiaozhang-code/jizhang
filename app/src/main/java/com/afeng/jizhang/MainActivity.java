@@ -604,8 +604,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             new ProfitDbHelper(this).close();
             new TodoDbHelper(this).close();
             new NoteDbHelper(this).close();
+            new EmployeeDbHelper(this).close();
             ZipOutputStream z = new ZipOutputStream(new FileOutputStream(file));
-            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db"}) {
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db", "employees.db"}) {
                 for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
                     zipFile(z, base + suf, getDatabasePath(base + suf));
                 }
@@ -623,7 +624,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 }
             }
             z.putNextEntry(new ZipEntry("manifest.json"));
-            z.write(("{\"app\":\"jizhang\",\"version\":9,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
+            z.write(("{\"app\":\"jizhang\",\"version\":10,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
             z.closeEntry();
             z.close();
             db = new DbHelper(this);
@@ -662,7 +663,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 String n = e.getName();
                 if (n.contains("..") || n.startsWith("/")) continue;
                 File out;
-                if (n.matches("(jizhang|profit|todo|notes)\\.db(-wal|-shm|-journal)?")) {
+                if (n.matches("(jizhang|profit|todo|notes|employees)\\.db(-wal|-shm|-journal)?")) {
                     out = new File(tmp, n);
                 } else if (n.startsWith("invoices/") && n.indexOf('/', 9) < 0 && n.length() > 9) {
                     out = new File(tmp, n);
@@ -686,7 +687,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             }
             new AlertDialog.Builder(this)
                     .setTitle("恢复备份？")
-                    .setMessage("将用备份包覆盖当前全部账目、核算、待办、笔记和照片。当前数据会被替换，确认继续？")
+                    .setMessage("将用备份包覆盖当前全部账目、核算、待办、笔记、员工名册和照片。当前数据会被替换，确认继续？")
                     .setPositiveButton("覆盖恢复", (d, w) -> doRestore(tmp))
                     .setNegativeButton("取消", (d, w) -> deleteDir(tmp))
                     .show();
@@ -702,7 +703,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             new ProfitDbHelper(this).close();
             new TodoDbHelper(this).close();
             new NoteDbHelper(this).close();
-            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db"}) {
+            new EmployeeDbHelper(this).close();
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db", "employees.db"}) {
                 for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
                     File cur = getDatabasePath(base + suf);
                     //noinspection ResultOfMethodCallIgnored
