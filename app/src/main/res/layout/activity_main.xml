@@ -263,4 +263,14 @@
             app:icon="@drawable/ic_export"
             app:iconGravity="textStart" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/btn_notes"
+        style="@style/Widget.App.Button.Tonal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="笔记（图文·扫一扫）"
+        app:icon="@drawable/ic_todo"
+        app:iconGravity="textStart" />
 </LinearLayout>
