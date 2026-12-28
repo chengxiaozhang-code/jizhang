@@ -45,6 +45,16 @@
             app:icon="@drawable/ic_calendar"
             app:iconGravity="textStart" />
 
+        <TextView
+            android:id="@+id/tv_hint_date"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:layout_marginStart="4dp"
+            android:text="默认今天；点上面的日期可以改。改日期后会自动按那一天的记账本重新带入变动成本。"
+            android:textColor="@color/text_sub"
+            android:textSize="12sp" />
+
         <com.google.android.material.card.MaterialCardView
             style="@style/Widget.App.Card"
             android:layout_width="match_parent"
@@ -80,7 +90,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="当天作业亩数">
+                    android:hint="当天作业亩数（亩）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_mu"
@@ -89,11 +99,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_mu"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="必填：今天实际打了多少亩，例如 559。提成、每亩利润都按这个亩数算。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <RadioGroup
                     android:id="@+id/rg_mode"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
                     <RadioButton
@@ -113,11 +133,21 @@
                         android:text="按水量收费" />
                 </RadioGroup>
 
+                <TextView
+                    android:id="@+id/tv_hint_mode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginStart="4dp"
+                    android:text="二选一：按亩收费选左边，按水量（按升）收费选右边。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:hint="每亩收费单价（元）">
+                    android:layout_marginTop="8dp"
+                    android:hint="每亩收费单价（元/亩）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_price_mu"
@@ -126,11 +156,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_price_mu"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="按亩收费时必填：一亩收客户多少钱，例如 12。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="实际用水量（升，必填：电池65升=1循环）">
+                    android:hint="实际用水量（升）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_liters"
@@ -139,11 +179,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_liters"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="必填：当天实际用了多少升水（打一桶算一桶）。电池按 65 升=1 循环、1 循环 4 元自动算，哪种收费方式都要填。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="每升收费单价（元，按水量时填）">
+                    android:hint="每升收费单价（元/升）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_price_liter"
@@ -151,6 +201,16 @@
                         android:layout_height="wrap_content"
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
+
+                <TextView
+                    android:id="@+id/tv_hint_price_liter"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="按水量收费时必填：一升水收客户多少钱，例如 12。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -193,13 +253,23 @@
                     android:textColor="@color/text_main"
                     android:textSize="13sp" />
 
+                <TextView
+                    android:id="@+id/tv_hint_emp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="员工不用每次重填：在「员工管理」里填好每个人的月底薪和每人提成（元/亩）、勾当天出勤。底薪=出勤者月薪合计÷30；提成=亩数×每个出勤员工自己的提成相加。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <Button
                     android:id="@+id/btn_emp"
                     style="@style/Widget.App.Button.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="员工管理（添加人员/底薪/出勤）"
+                    android:text="员工管理（人员/底薪/提成/出勤）"
                     app:icon="@drawable/ic_todo"
                     app:iconGravity="textStart" />
 
@@ -217,6 +287,16 @@
                         android:text="3400" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_rate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="老挝员工底薪按这个汇率折人民币（基普÷汇率）。没有老挝员工出勤时不用改，保持 3400 就行；不能填 0。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -229,6 +309,16 @@
                         android:layout_height="wrap_content"
                         android:inputType="number" />
                 </com.google.android.material.textfield.TextInputLayout>
+
+                <TextView
+                    android:id="@+id/tv_hint_planes"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="按当天实际出动的架数填，例如 3；没出动就填 0。每架每天折旧 46.58 元（3 架=139.74 元）。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -260,14 +350,32 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="变动成本（元，没有就留空）" />
+                        android:text="变动成本（自动来自记账本）" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_book_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:textColor="@color/text_main"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btn_book_reload"
+                    style="@style/Widget.App.Button.Tonal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="重新从记账本带入"
+                    app:icon="@drawable/ic_history"
+                    app:iconGravity="textStart" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="差旅费">
+                    android:hint="差旅费（元）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_travel"
@@ -276,11 +384,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_travel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="自动带入：记账本当天内容含「差旅」或「出差」的支出合计。当天没有差旅就自动是 0，也可以手动改。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="油费">
+                    android:hint="油费（元）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_fuel"
@@ -289,11 +407,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_fuel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="自动算，不用手填：记账本当天内容里带「油」字的支出（油费/加油/汽油/柴油）会自动加总到这里。没有就是 0。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="过路费">
+                    android:hint="过路费（元）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_toll"
@@ -302,11 +430,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_toll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="自动带入：记账本当天内容含「过路」「高速」「路费」「收费站」的支出合计。没有就是 0。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="罚款">
+                    android:hint="罚款（元）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_fine"
@@ -315,11 +453,21 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/tv_hint_fine"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="自动带入：记账本当天内容含「罚」字的支出合计。没有就是 0。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="其他直接费用（餐费/住宿/运输/临时雇工/耗材）">
+                    android:hint="其他直接费用（元）">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_other"
@@ -327,6 +475,16 @@
                         android:layout_height="wrap_content"
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
+
+                <TextView
+                    android:id="@+id/tv_hint_other"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginStart="4dp"
+                    android:text="自动带入：记账本当天其余的支出合计（餐费/住宿/运输/临时雇工/耗材等，前面 4 项没归进去的都算这里）。没有就是 0。"
+                    android:textColor="@color/text_sub"
+                    android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
