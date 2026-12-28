@@ -4,6 +4,8 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -282,21 +284,67 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         try {
             File dir = new File(getCacheDir(), "export");
             if (!dir.exists()) dir.mkdirs();
+            File[] olds = dir.listFiles();
+            if (olds != null) {
+                for (File o : olds) {
+                    if (o.getName().startsWith("tmp_inv_")) //noinspection ResultOfMethodCallIgnored
+                        o.delete();
+                }
+            }
             String name = "记账本_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".xlsx";
             File file = new File(dir, name);
             List<Object[]> rows = new ArrayList<>();
             rows.add(new Object[]{"日期", "类型", "金额", "内容", "发票"});
+            List<XlsxWriter.Img> imgs = new ArrayList<>();
             double in = 0, out = 0;
+            int r = 1;
             for (Entry e : data) {
-                rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content,
-                        e.photo != null ? "有" : "无"});
+                String mark = "无";
+                if (e.photo != null) {
+                    File pf = new File(invoiceDir(), e.photo);
+                    if (pf.exists()) {
+                        mark = "有";
+                        try {
+                            BitmapFactory.Options bo = new BitmapFactory.Options();
+                            bo.inJustDecodeBounds = true;
+                            BitmapFactory.decodeFile(pf.getAbsolutePath(), bo);
+                            if (bo.outWidth > 0 && bo.outHeight > 0) {
+                                int sample = 1;
+                                while (bo.outWidth / (sample * 2) >= 640 || bo.outHeight / (sample * 2) >= 640) sample *= 2;
+                                BitmapFactory.Options bo2 = new BitmapFactory.Options();
+                                bo2.inSampleSize = sample;
+                                Bitmap bm = BitmapFactory.decodeFile(pf.getAbsolutePath(), bo2);
+                                if (bm != null) {
+                                    File tmp = new File(dir, "tmp_inv_" + r + ".jpg");
+                                    FileOutputStream fo = new FileOutputStream(tmp);
+                                    bm.compress(Bitmap.CompressFormat.JPEG, 80, fo);
+                                    fo.close();
+                                    XlsxWriter.Img im = new XlsxWriter.Img();
+                                    im.row = r;
+                                    im.col = 4;
+                                    im.file = tmp;
+                                    double sc = Math.min(150.0 / bm.getWidth(), 110.0 / bm.getHeight());
+                                    im.w = Math.max(1, (int) (bm.getWidth() * sc));
+                                    im.h = Math.max(1, (int) (bm.getHeight() * sc));
+                                    imgs.add(im);
+                                    bm.recycle();
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    } else {
+                        mark = "有(照片缺失)";
+                    }
+                }
+                rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content, mark});
                 if (e.type == 1) in += e.amount;
                 else out += e.amount;
+                r++;
             }
             rows.add(new Object[]{"合计", "收入", in, "", ""});
             rows.add(new Object[]{"合计", "支出", out, "", ""});
             rows.add(new Object[]{"合计", "结余", in - out, "", ""});
-            XlsxWriter.write(file, "记账", rows);
+            XlsxWriter.write(file, "记账", rows, imgs);
 
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
             Intent send = new Intent(Intent.ACTION_SEND);
@@ -307,7 +355,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             for (ResolveInfo ri : getPackageManager().queryIntentActivities(send, 0)) {
                 grantUriPermission(ri.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
-            startActivity(Intent.createChooser(send, "导出记账Excel（可存到文档/WPS/微信）"));
+            startActivity(Intent.createChooser(send, "导出记账Excel（含发票照片，可存到文档/WPS/微信）"));
         } catch (Exception ex) {
             toast("导出失败：" + ex.getMessage());
         }
