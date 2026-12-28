@@ -22,6 +22,20 @@ jobs:
           gradle-version: '8.9'
       - name: Decode signing key
         run: base64 -d keystore.b64 > app/jizhang.jks
+      - name: Ensure app icon
+        run: |
+          ICON=app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          if [ ! -f "$ICON" ]; then
+            mkdir -p app/src/main/res/mipmap-xxxhdpi
+            curl -L --fail --retry 3 -o /tmp/icon.webp 'https://aka.doubaocdn.com/s/ybAdZ3l9KO'
+            ffmpeg -y -loglevel error -i /tmp/icon.webp -vf "scale=192:192:flags=lanczos" "$ICON"
+            ls -l "$ICON"
+            git config user.email "actions@users.noreply.github.com"
+            git config user.name "github-actions"
+            git add "$ICON"
+            git commit -m "加入APP图标 [skip ci]" || true
+            git push || true
+          fi
       - name: Build
         run: gradle assembleDebug --no-daemon
       - name: Rename APK

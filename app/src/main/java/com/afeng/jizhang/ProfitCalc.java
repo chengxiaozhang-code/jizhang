@@ -4,12 +4,13 @@ package com.afeng.jizhang;
  * 飞防利润核算纯公式（无 Android 依赖，可本地测试）。
  * v1.9：员工逐人底薪数组；电池固定 65升=1循环，不再接受手填循环数或亩数估算。
  * v2.0：提成改为逐人提成数组（元/亩，出勤员工各自填写），提成合计 = 亩数 × 出勤员工提成之和。
+ * v2.1：电池 65升=1循环，1循环固定 4 元；用水量必填。
  * 底薪按全体月薪合计÷30后保留两位（与锁定基准示例一致）；金额逐项两位后求和。
  */
 public class ProfitCalc {
 
     public static final double PLANE_DAY = 46.58;
-    public static final double BATTERY_CYCLE = 3.87;
+    public static final double BATTERY_CYCLE = 4.0; // v2.1：65升=1循环，1循环 4 元
     public static final double LITERS_PER_CYCLE = 65.0;
 
     public static class R {
