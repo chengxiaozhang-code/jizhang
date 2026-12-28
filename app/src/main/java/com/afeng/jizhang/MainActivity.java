@@ -596,7 +596,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         }
     }
 
-    // ---------- 备份 / 恢复 ----------
+    // ---------- 备份 / 恢复（v3.2：笔记完全独立，不参与账本备份恢复） ----------
 
     private static void zipFile(ZipOutputStream z, String entry, File f) throws Exception {
         if (f == null || !f.exists()) return;
@@ -638,10 +638,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             db.close();
             new ProfitDbHelper(this).close();
             new TodoDbHelper(this).close();
-            new NoteDbHelper(this).close();
             new EmployeeDbHelper(this).close();
             ZipOutputStream z = new ZipOutputStream(new FileOutputStream(file));
-            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db", "employees.db"}) {
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "employees.db"}) {
                 for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
                     zipFile(z, base + suf, getDatabasePath(base + suf));
                 }
@@ -650,12 +649,6 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             if (inv != null) {
                 for (File f : inv) {
                     if (f.isFile()) zipFile(z, "invoices/" + f.getName(), f);
-                }
-            }
-            File[] nimgs = new File(getFilesDir(), "noteimgs").listFiles();
-            if (nimgs != null) {
-                for (File f : nimgs) {
-                    if (f.isFile()) zipFile(z, "noteimgs/" + f.getName(), f);
                 }
             }
             z.putNextEntry(new ZipEntry("manifest.json"));
@@ -698,11 +691,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 String n = e.getName();
                 if (n.contains("..") || n.startsWith("/")) continue;
                 File out;
-                if (n.matches("(jizhang|profit|todo|notes|employees)\\.db(-wal|-shm|-journal)?")) {
+                if (n.matches("(jizhang|profit|todo|employees)\\.db(-wal|-shm|-journal)?")) {
                     out = new File(tmp, n);
                 } else if (n.startsWith("invoices/") && n.indexOf('/', 9) < 0 && n.length() > 9) {
-                    out = new File(tmp, n);
-                } else if (n.startsWith("noteimgs/") && n.indexOf('/', 9) < 0 && n.length() > 9) {
                     out = new File(tmp, n);
                 } else {
                     continue;
@@ -722,7 +713,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             }
             new AlertDialog.Builder(this)
                     .setTitle("恢复备份？")
-                    .setMessage("将用备份包覆盖当前全部账目、核算、待办、笔记、员工名册和照片。当前数据会被替换，确认继续？")
+                    .setMessage("将用备份包覆盖当前全部账目、核算、待办、员工名册和发票照片（笔记独立，不会被恢复影响）。当前数据会被替换，确认继续？")
                     .setPositiveButton("覆盖恢复", (d, w) -> doRestore(tmp))
                     .setNegativeButton("取消", (d, w) -> deleteDir(tmp))
                     .show();
@@ -737,9 +728,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             db.close();
             new ProfitDbHelper(this).close();
             new TodoDbHelper(this).close();
-            new NoteDbHelper(this).close();
             new EmployeeDbHelper(this).close();
-            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db", "employees.db"}) {
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "employees.db"}) {
                 for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
                     File cur = getDatabasePath(base + suf);
                     //noinspection ResultOfMethodCallIgnored
@@ -754,7 +744,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     }
                 }
             }
-            for (String sub : new String[]{"invoices", "noteimgs"}) {
+            for (String sub : new String[]{"invoices"}) {
                 File invSrc = new File(tmp, sub);
                 File[] fs = invSrc.listFiles();
                 if (fs != null) {
