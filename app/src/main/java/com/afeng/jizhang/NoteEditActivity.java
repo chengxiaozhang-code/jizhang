@@ -1,15 +1,29 @@
 package com.afeng.jizhang;
 
+import android.Manifest;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
+import android.location.Location;
+import android.location.LocationManager;
+import android.media.MediaPlayer;
+import android.media.MediaRecorder;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -20,6 +34,10 @@ import android.text.style.ImageSpan;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
+import android.webkit.MimeTypeMap;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -44,12 +62,15 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 笔记编辑页（独立模块，只读写 notes.db 和私有目录 noteimgs）
+ * 笔记编辑页（独立模块，只读写 notes.db 和私有目录 noteimgs / notefiles）
  * - 正文第一行自动当标题，光标直接写
  * - 工具栏：粗体/斜体/下划线/删除线/文字颜色/背景高亮/无序列表/有序列表/待办勾选/分割线
- * - 可插入图片（相册多选或拍照），点图片可前移/后移/删除
+ * - 可插入：图片（相册多选或拍照）、录音、文件附件、位置、链接
+ * - 点图片可：编辑（涂鸦/文字/裁剪/打码）、前移、后移、删除
+ * - 标签：点顶栏「标签」填写，多个用空格或逗号隔开
  * - 自动保存：每 3 秒、暂停、返回、退出都会保存，不丢内容
- * 内容格式 v2：{"v":2,"text":"...","spans":[{t,s,e,c}],"imgs":[{n,p}]}
+ * 内容格式 v2：{"v":2,"text":"...","spans":[{t,s,e,c,v}],"imgs":[{n,p}]}
+ * spans 里的 t：b/i/u/s/fg/bg 为格式，audio/file/loc/link 为附件或链接（v 存文件名/坐标/网址）
  */
 public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.Callback {
 
@@ -58,6 +79,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     private static final int[] BG_COLORS = {0xFFFFF3A3, 0xFFC9F2DF, 0xFFCDE4FF, 0xFFFFD3E0};
     private static final String[] BG_COLOR_NAMES = {"黄", "绿", "蓝", "粉"};
     private static final int GRAY = 0xFF9AA5A0;
+    private static final int LINK_BLUE = 0xFF2F6FED;
     private static final String DIVIDER = "——————————";
 
     private NoteDbHelper db;
@@ -72,6 +94,44 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     private final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
     private final SimpleDateFormat hms = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
     private String camName;
+    private String tags = "";
+
+    // 权限
+    private Runnable pendingPerm;
+    private final ActivityResultLauncher<String[]> permLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), res -> {
+                boolean ok = false;
+                for (Boolean b : res.values()) {
+                    if (b != null && b) ok = true;
+                }
+                Runnable r = pendingPerm;
+                pendingPerm = null;
+                if (ok) {
+                    if (r != null) r.run();
+                } else {
+                    toast("未授权，这次先跳过（不影响继续编辑，需要时可在系统设置里开启）");
+                }
+            });
+
+    // 录音
+    private MediaRecorder recorder;
+    private File recFile;
+    private long recStartMs;
+    private AlertDialog recDialog;
+    private TextView recStatus;
+    private Button recBtn;
+    private MediaPlayer player;
+    private String playingName;
+
+    private final Runnable recTick = new Runnable() {
+        @Override
+        public void run() {
+            if (recorder == null) return;
+            long sec = (System.currentTimeMillis() - recStartMs) / 1000;
+            if (recStatus != null) recStatus.setText(String.format(Locale.CHINA, "正在录音 %02d:%02d", sec / 60, sec % 60));
+            handler.postDelayed(this, 500);
+        }
+    };
 
     private final Runnable autoSave = new Runnable() {
         @Override
@@ -106,6 +166,21 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                 }
             });
 
+    private final ActivityResultLauncher<String> pickFile =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) attachFile(uri);
+            });
+
+    private final ActivityResultLauncher<Intent> editImage =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+                if (res.getResultCode() == RESULT_OK) {
+                    saveInternal(true);
+                    String content = buildContent();
+                    loadContent(content);
+                    tvState.setText("图片已修改并保存");
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -129,6 +204,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
 
         findViewById(R.id.btn_note_back).setOnClickListener(v -> exit());
         findViewById(R.id.btn_note_done).setOnClickListener(v -> exit());
+        findViewById(R.id.btn_note_tag).setOnClickListener(v -> editTags());
         findViewById(R.id.tb_b).setOnClickListener(v -> toggleStyle(Typeface.BOLD));
         findViewById(R.id.tb_i).setOnClickListener(v -> toggleStyle(Typeface.ITALIC));
         findViewById(R.id.tb_u).setOnClickListener(v -> toggleSimpleSpan(true));
@@ -141,10 +217,17 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         findViewById(R.id.tb_hr).setOnClickListener(v -> insertDivider());
         findViewById(R.id.tb_img).setOnClickListener(v -> pickImages.launch("image/*"));
         findViewById(R.id.tb_cam).setOnClickListener(v -> takeCamera());
+        findViewById(R.id.tb_audio).setOnClickListener(v -> onAudioClick());
+        findViewById(R.id.tb_file).setOnClickListener(v -> pickFile.launch("*/*"));
+        findViewById(R.id.tb_loc).setOnClickListener(v -> onLocClick());
+        findViewById(R.id.tb_link).setOnClickListener(v -> showLinkDialog());
 
         if (id >= 0) {
             NoteDbHelper.Note n = db.get(id);
-            if (n != null) loadContent(n.content);
+            if (n != null) {
+                tags = n.tags == null ? "" : n.tags;
+                loadContent(n.content);
+            }
         } else {
             etBody.requestFocus();
         }
@@ -165,6 +248,12 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
 
     private File noteDir() {
         File dir = new File(getFilesDir(), "noteimgs");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private File filesDirNote() {
+        File dir = new File(getFilesDir(), "notefiles");
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }
@@ -217,7 +306,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
             }
         } catch (Exception e) {
             loading = false;
-            toast("旧笔记内容读取异常，已按纯文字打开");
+            toast("笔记内容读取异常，已按纯文字打开");
             return;
         }
         loading = false;
@@ -236,7 +325,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                 a = Math.max(0, Math.min(a, text.length()));
                 b = Math.max(0, Math.min(b, text.length()));
                 if (b <= a) continue;
-                applySpanObj(ss, s.optString("t"), a, b, s.optInt("c", 0));
+                applySpanObj(ss, s.optString("t"), a, b, s.optInt("c", 0), s.optString("v", ""));
             }
         }
         JSONArray imgs = o.optJSONArray("imgs");
@@ -278,13 +367,16 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         etBody.setText(ss);
     }
 
-    private void applySpanObj(Spannable sp, String t, int s, int e, int color) {
+    private void applySpanObj(Spannable sp, String t, int s, int e, int color, String v) {
         if ("b".equals(t)) sp.setSpan(new StyleSpan(Typeface.BOLD), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("i".equals(t)) sp.setSpan(new StyleSpan(Typeface.ITALIC), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("u".equals(t)) sp.setSpan(new UnderlineSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("s".equals(t)) sp.setSpan(new StrikethroughSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("fg".equals(t)) sp.setSpan(new ForegroundColorSpan(color), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("bg".equals(t)) sp.setSpan(new BackgroundColorSpan(color), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        else if ("audio".equals(t) || "file".equals(t) || "loc".equals(t) || "link".equals(t)) {
+            if (!v.isEmpty()) sp.setSpan(new NoteRichEdit.ItemSpan(t, v), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
     }
 
     private String buildContent() {
@@ -297,22 +389,26 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                 for (StyleSpan s : ed.getSpans(0, ed.length(), StyleSpan.class)) {
                     int a = ed.getSpanStart(s), b = ed.getSpanEnd(s);
                     if (b <= a) continue;
-                    if ((s.getStyle() & Typeface.BOLD) != 0) spans.put(spanObj("b", a, b, 0));
-                    if ((s.getStyle() & Typeface.ITALIC) != 0) spans.put(spanObj("i", a, b, 0));
+                    if ((s.getStyle() & Typeface.BOLD) != 0) spans.put(spanObj("b", a, b, 0, null));
+                    if ((s.getStyle() & Typeface.ITALIC) != 0) spans.put(spanObj("i", a, b, 0, null));
                 }
                 for (UnderlineSpan s : ed.getSpans(0, ed.length(), UnderlineSpan.class)) {
-                    if (ed.getSpanEnd(s) > ed.getSpanStart(s)) spans.put(spanObj("u", ed.getSpanStart(s), ed.getSpanEnd(s), 0));
+                    if (ed.getSpanEnd(s) > ed.getSpanStart(s)) spans.put(spanObj("u", ed.getSpanStart(s), ed.getSpanEnd(s), 0, null));
                 }
                 for (StrikethroughSpan s : ed.getSpans(0, ed.length(), StrikethroughSpan.class)) {
-                    if (ed.getSpanEnd(s) > ed.getSpanStart(s)) spans.put(spanObj("s", ed.getSpanStart(s), ed.getSpanEnd(s), 0));
+                    if (ed.getSpanEnd(s) > ed.getSpanStart(s)) spans.put(spanObj("s", ed.getSpanStart(s), ed.getSpanEnd(s), 0, null));
                 }
                 for (ForegroundColorSpan s : ed.getSpans(0, ed.length(), ForegroundColorSpan.class)) {
                     if (ed.getSpanEnd(s) > ed.getSpanStart(s))
-                        spans.put(spanObj("fg", ed.getSpanStart(s), ed.getSpanEnd(s), s.getForegroundColor()));
+                        spans.put(spanObj("fg", ed.getSpanStart(s), ed.getSpanEnd(s), s.getForegroundColor(), null));
                 }
                 for (BackgroundColorSpan s : ed.getSpans(0, ed.length(), BackgroundColorSpan.class)) {
                     if (ed.getSpanEnd(s) > ed.getSpanStart(s))
-                        spans.put(spanObj("bg", ed.getSpanStart(s), ed.getSpanEnd(s), s.getBackgroundColor()));
+                        spans.put(spanObj("bg", ed.getSpanStart(s), ed.getSpanEnd(s), s.getBackgroundColor(), null));
+                }
+                for (NoteRichEdit.ItemSpan s : ed.getSpans(0, ed.length(), NoteRichEdit.ItemSpan.class)) {
+                    int a = ed.getSpanStart(s), b = ed.getSpanEnd(s);
+                    if (b > a) spans.put(spanObj(s.kind, a, b, 0, s.value));
                 }
                 for (ImageSpan s : ed.getSpans(0, ed.length(), ImageSpan.class)) {
                     int a = ed.getSpanStart(s);
@@ -335,12 +431,13 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         }
     }
 
-    private JSONObject spanObj(String t, int s, int e, int c) throws Exception {
+    private JSONObject spanObj(String t, int s, int e, int c, String v) throws Exception {
         JSONObject o = new JSONObject();
         o.put("t", t);
         o.put("s", s);
         o.put("e", e);
         if (c != 0) o.put("c", c);
+        if (v != null) o.put("v", v);
         return o;
     }
 
@@ -408,6 +505,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
             String now = sdf.format(new Date());
             if (id < 0) id = db.insert(title, now, content);
             else db.update(id, title, now, content);
+            db.setTags(id, tags == null ? "" : tags);
             cleanupUnused();
             dirty = false;
             tvState.setText("已保存 " + hms.format(new Date()));
@@ -438,9 +536,42 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(autoSave);
+        handler.removeCallbacks(recTick);
+        if (recorder != null) {
+            try {
+                recorder.stop();
+            } catch (Exception ignored) {
+            }
+            releaseRecorder();
+            if (recFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                recFile.delete();
+                recFile = null;
+            }
+        }
+        stopPlayer();
         if (!closing && dirty) saveInternal(true);
         db.close();
         super.onDestroy();
+    }
+
+    // ---------- 权限（每种权限只自动弹一次；拒绝了也不影响编辑） ----------
+
+    private void ensurePerms(String[] perms, String prefKey, Runnable action) {
+        for (String p : perms) {
+            if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) {
+                action.run();
+                return;
+            }
+        }
+        SharedPreferences sp = getSharedPreferences("note_prefs", MODE_PRIVATE);
+        if (!sp.getBoolean(prefKey, false)) {
+            sp.edit().putBoolean(prefKey, true).apply();
+            pendingPerm = action;
+            permLauncher.launch(perms);
+        } else {
+            toast("之前没给这项权限，这次不弹窗；可在系统设置里开启。现在仍可继续编辑");
+        }
     }
 
     // ---------- 工具栏：行内样式 ----------
@@ -510,7 +641,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         System.arraycopy(BG_COLOR_NAMES, 0, names, 0, BG_COLOR_NAMES.length);
         names[BG_COLOR_NAMES.length] = "清除高亮";
         new AlertDialog.Builder(this).setTitle("选择背景高亮颜色")
-                .setItems(names, (d, w) -> applyBg(w < BG_COLORS.length ? BG_COLORS[w] : 0))
+                .setItems(BG_COLOR_NAMES, (d, w) -> applyBg(w < BG_COLORS.length ? BG_COLORS[w] : 0))
                 .setNegativeButton("取消", null).show();
     }
 
@@ -650,7 +781,430 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         }
     }
 
-    // ---------- 图片：插入 / 点按菜单（前移/后移/删除） ----------
+    // ---------- 附件 / 链接：插入与点击 ----------
+
+    /** 在光标处另起一行插入一个带标记的文字块（录音/文件/位置/链接）。 */
+    private int[] insertItem(String kind, String value, String label) {
+        Editable ed = etBody.getText();
+        int pos = etBody.getSelectionStart();
+        if (pos < 0 || pos > ed.length()) pos = ed.length();
+        String prefix = (pos > 0 && ed.charAt(pos - 1) != '\n') ? "\n" : "";
+        int start = pos + prefix.length();
+        ed.insert(pos, prefix + label + "\n");
+        int end = start + label.length();
+        ed.setSpan(new NoteRichEdit.ItemSpan(kind, value), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if ("link".equals(kind)) {
+            ed.setSpan(new ForegroundColorSpan(LINK_BLUE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ed.setSpan(new UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        int sel = Math.min(end + 1, ed.length());
+        etBody.setSelection(sel);
+        dirty = true;
+        tvState.setText("正在编辑…");
+        return new int[]{start, end};
+    }
+
+    @Override
+    public void onItemTap(NoteRichEdit.ItemSpan span) {
+        if (span == null) return;
+        if ("audio".equals(span.kind)) togglePlay(span.value);
+        else if ("file".equals(span.kind)) openFile(span.value);
+        else if ("loc".equals(span.kind)) showLocationMenu(span.value);
+        else if ("link".equals(span.kind)) openLink(span.value);
+    }
+
+    // ----- 录音 -----
+
+    private void onAudioClick() {
+        ensurePerms(new String[]{Manifest.permission.RECORD_AUDIO}, "asked_record", this::showRecordDialog);
+    }
+
+    private void showRecordDialog() {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (10 * d), (int) (20 * d), 0);
+        recStatus = new TextView(this);
+        recStatus.setText("点下面按钮开始录音，再点一次停止并插入");
+        recStatus.setTextColor(getColor(R.color.text_main));
+        recStatus.setTextSize(15);
+        box.addView(recStatus);
+        recBtn = new Button(this);
+        recBtn.setText("开始录音");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (12 * d);
+        recBtn.setLayoutParams(lp);
+        recBtn.setOnClickListener(v -> {
+            if (recorder == null) startRecord();
+            else stopRecordInternal(true);
+        });
+        box.addView(recBtn);
+        recDialog = new AlertDialog.Builder(this)
+                .setTitle("录音")
+                .setView(box)
+                .setNegativeButton("关闭", (dlg, w) -> {
+                    if (recorder != null) stopRecordInternal(false);
+                })
+                .setOnCancelListener(dlg -> {
+                    if (recorder != null) stopRecordInternal(false);
+                })
+                .create();
+        recDialog.show();
+    }
+
+    private void startRecord() {
+        try {
+            recFile = new File(filesDirNote(), "a" + System.currentTimeMillis() + ".m4a");
+            if (Build.VERSION.SDK_INT >= 31) recorder = new MediaRecorder(this);
+            else recorder = new MediaRecorder();
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setOutputFile(recFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            recStartMs = System.currentTimeMillis();
+            if (recBtn != null) recBtn.setText("停止并插入");
+            handler.post(recTick);
+        } catch (Exception e) {
+            releaseRecorder();
+            if (recFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                recFile.delete();
+                recFile = null;
+            }
+            if (recStatus != null) recStatus.setText("录音启动失败，可直接关闭");
+            toast("录音启动失败：" + e.getMessage());
+        }
+    }
+
+    private void releaseRecorder() {
+        if (recorder != null) {
+            try {
+                recorder.reset();
+            } catch (Exception ignored) {
+            }
+            try {
+                recorder.release();
+            } catch (Exception ignored) {
+            }
+            recorder = null;
+        }
+    }
+
+    private void stopRecordInternal(boolean keep) {
+        handler.removeCallbacks(recTick);
+        if (recorder == null) return;
+        long dur = System.currentTimeMillis() - recStartMs;
+        File f = recFile;
+        boolean ok = true;
+        try {
+            recorder.stop();
+        } catch (Exception e) {
+            ok = false;
+        }
+        releaseRecorder();
+        recFile = null;
+        if (recBtn != null) recBtn.setText("开始录音");
+        if (!ok || f == null || !f.exists() || f.length() <= 0) {
+            if (f != null) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            if (recStatus != null) recStatus.setText("录音没成功（时间太短？），可以再试");
+            toast("录音失败，可以再试一次");
+            return;
+        }
+        if (!keep) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            if (recStatus != null) recStatus.setText("已取消，没有插入");
+            return;
+        }
+        int sec = (int) Math.max(1, dur / 1000);
+        String label = "🎤 录音 " + String.format(Locale.CHINA, "%02d:%02d", sec / 60, sec % 60) + "（点击播放）";
+        if (recDialog != null) recDialog.dismiss();
+        insertItem("audio", f.getName(), label);
+        toast("录音已插入");
+    }
+
+    private void togglePlay(String name) {
+        if (playingName != null && playingName.equals(name) && player != null) {
+            stopPlayer();
+            toast("已停止播放");
+            return;
+        }
+        stopPlayer();
+        File f = new File(filesDirNote(), name);
+        if (!f.exists()) {
+            toast("录音文件不存在");
+            return;
+        }
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setDataSource(f.getAbsolutePath());
+            mp.prepare();
+            mp.start();
+            player = mp;
+            playingName = name;
+            toast("正在播放录音（再点一下停止）");
+            mp.setOnCompletionListener(p -> {
+                stopPlayer();
+                toast("录音播放完毕");
+            });
+        } catch (Exception e) {
+            stopPlayer();
+            toast("播放失败：" + e.getMessage());
+        }
+    }
+
+    private void stopPlayer() {
+        if (player != null) {
+            try {
+                player.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                player.release();
+            } catch (Exception ignored) {
+            }
+            player = null;
+        }
+        playingName = null;
+    }
+
+    // ----- 文件附件 -----
+
+    private static String fmtSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.CHINA, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.CHINA, "%.1f MB", bytes / 1024.0 / 1024.0);
+    }
+
+    private void attachFile(Uri uri) {
+        try {
+            String disp = "文件";
+            long size = -1;
+            Cursor c = getContentResolver().query(uri, null, null, null, null);
+            if (c != null) {
+                if (c.moveToFirst()) {
+                    int di = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (di >= 0) disp = c.getString(di);
+                    int si = c.getColumnIndex(OpenableColumns.SIZE);
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si);
+                }
+                c.close();
+            }
+            if (disp == null || disp.isEmpty()) disp = "文件";
+            String ext = "";
+            String mime = getContentResolver().getType(uri);
+            if (mime != null) {
+                String e = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                if (e != null) ext = "." + e;
+            }
+            String stored = "f" + System.currentTimeMillis() + ext;
+            InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                toast("读不到这个文件");
+                return;
+            }
+            File out = new File(filesDirNote(), stored);
+            FileOutputStream fo = new FileOutputStream(out);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+            in.close();
+            fo.close();
+            if (size < 0) size = out.length();
+            String label = "📎 " + disp + "（" + fmtSize(size) + "，点击打开）";
+            insertItem("file", stored, label);
+            toast("已插入文件：" + disp);
+        } catch (Exception e) {
+            toast("添加文件失败：" + e.getMessage());
+        }
+    }
+
+    private void openFile(String stored) {
+        File f = new File(filesDirNote(), stored);
+        if (!f.exists()) {
+            toast("文件不存在");
+            return;
+        }
+        try {
+            Uri u = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", f);
+            String mime = getContentResolver().getType(u);
+            if (mime == null || mime.isEmpty()) {
+                String n = f.getName();
+                int i = n.lastIndexOf('.');
+                String ext = i >= 0 ? n.substring(i + 1).toLowerCase(Locale.US) : "";
+                mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            }
+            if (mime == null) mime = "*/*";
+            Intent it = new Intent(Intent.ACTION_VIEW);
+            it.setDataAndType(u, mime);
+            it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(it);
+        } catch (Exception e) {
+            toast("没有能打开这类文件的应用");
+        }
+    }
+
+    // ----- 位置 -----
+
+    private void onLocClick() {
+        ensurePerms(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                "asked_loc", this::insertLocation);
+    }
+
+    private void insertLocation() {
+        try {
+            LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+            Location best = null;
+            if (lm != null) {
+                for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}) {
+                    try {
+                        Location l = lm.getLastKnownLocation(p);
+                        if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                    } catch (SecurityException ignored) {
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (best == null) {
+                toast("暂时取不到位置（室内或没开定位可能取不到），稍后再试；仍可继续编辑");
+                return;
+            }
+            String coord = String.format(Locale.US, "%.6f,%.6f", best.getLatitude(), best.getLongitude());
+            insertItem("loc", coord, "📍 位置：" + coord + "（点击查看）");
+            toast("已插入位置");
+        } catch (Exception e) {
+            toast("获取位置失败：" + e.getMessage());
+        }
+    }
+
+    private void showLocationMenu(final String coord) {
+        new AlertDialog.Builder(this)
+                .setTitle("位置 " + coord)
+                .setItems(new String[]{"打开地图查看", "复制坐标"}, (d, w) -> {
+                    if (w == 0) {
+                        try {
+                            Uri u = Uri.parse("geo:" + coord + "?q=" + coord + "(" + Uri.encode("笔记位置") + ")");
+                            startActivity(new Intent(Intent.ACTION_VIEW, u));
+                        } catch (Exception e) {
+                            toast("手机里没有地图应用，可以点「复制坐标」");
+                        }
+                    } else {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("loc", coord));
+                        toast("已复制坐标");
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    // ----- 链接 -----
+
+    private void showLinkDialog() {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
+        final EditText etText = new EditText(this);
+        etText.setHint("显示文字（可不填；选中文字时直接变成选中文字）");
+        final EditText etUrl = new EditText(this);
+        etUrl.setHint("网址，例如 https://www.dji.com");
+        etUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(etText);
+        box.addView(etUrl);
+        new AlertDialog.Builder(this)
+                .setTitle("插入链接")
+                .setView(box)
+                .setPositiveButton("插入", (dlg, w) -> {
+                    String url = etUrl.getText().toString().trim();
+                    if (url.isEmpty()) {
+                        toast("网址不能为空");
+                        return;
+                    }
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
+                    String label = etText.getText().toString().trim();
+                    insertLink(label, url);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void insertLink(String label, String url) {
+        Editable ed = etBody.getText();
+        int s = etBody.getSelectionStart(), e = etBody.getSelectionEnd();
+        if (s < 0) s = ed.length();
+        if (e < 0) e = s;
+        if (s > e) { int t = s; s = e; e = t; }
+        if (e > s) {
+            String sel = ed.subSequence(s, e).toString().trim();
+            if (!sel.isEmpty()) label = sel;
+            // 选中的文字直接作为链接文字，不再重复插入
+            if (label.equals(sel) && !label.isEmpty()) {
+                ed.setSpan(new NoteRichEdit.ItemSpan("link", url), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ed.setSpan(new ForegroundColorSpan(LINK_BLUE), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ed.setSpan(new UnderlineSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                etBody.setSelection(e);
+                dirty = true;
+                tvState.setText("正在编辑…");
+                return;
+            }
+        }
+        if (label == null || label.trim().isEmpty()) label = url;
+        label = label.trim();
+        insertItem("link", url, label);
+    }
+
+    private void openLink(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            toast("没有可用的浏览器打开这个链接");
+        }
+    }
+
+    // ---------- 标签 ----------
+
+    private void editTags() {
+        float d = getResources().getDisplayMetrics().density;
+        EditText et = new EditText(this);
+        et.setHint("多个标签用空格或逗号隔开，例如：客户 待回访");
+        et.setText(tags == null ? "" : tags.replace(",", " "));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
+        box.addView(et);
+        new AlertDialog.Builder(this)
+                .setTitle("笔记标签")
+                .setView(box)
+                .setPositiveButton("保存", (dlg, w) -> {
+                    String raw = et.getText().toString().trim();
+                    String[] parts = raw.split("[,，;；\\s]+");
+                    StringBuilder sb = new StringBuilder();
+                    for (String p : parts) {
+                        p = p.trim();
+                        if (p.isEmpty()) continue;
+                        if (sb.length() > 0) sb.append(',');
+                        sb.append(p);
+                    }
+                    tags = sb.toString();
+                    dirty = true;
+                    if (id >= 0) {
+                        db.setTags(id, tags);
+                        toast("标签已保存");
+                    } else {
+                        toast("标签已记下，保存笔记时一起保存");
+                    }
+                    tvState.setText("正在编辑…");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---------- 图片：插入 / 点按菜单（编辑 / 前移 / 后移 / 删除） ----------
 
     private String copyImageToNoteDir(Uri uri) {
         try {
@@ -714,10 +1268,23 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     public void onImageTap(ImageSpan span, int spanStart) {
         new AlertDialog.Builder(this)
                 .setTitle("图片")
-                .setItems(new String[]{"前移", "后移", "删除这张"}, (d, w) -> {
-                    if (w == 0) moveImage(spanStart, -1);
-                    else if (w == 1) moveImage(spanStart, 1);
-                    else deleteImage(spanStart);
+                .setItems(new String[]{"编辑图片（涂鸦/文字/裁剪/打码）", "前移", "后移", "删除这张"}, (d, w) -> {
+                    if (w == 0) {
+                        String name = span.getSource();
+                        if (name == null || name.isEmpty() || !new File(noteDir(), name).exists()) {
+                            toast("图片文件不存在");
+                            return;
+                        }
+                        Intent it = new Intent(this, NoteImageEditActivity.class);
+                        it.putExtra("name", name);
+                        editImage.launch(it);
+                    } else if (w == 1) {
+                        moveImage(spanStart, -1);
+                    } else if (w == 2) {
+                        moveImage(spanStart, 1);
+                    } else {
+                        deleteImage(spanStart);
+                    }
                 })
                 .setNegativeButton("取消", null)
                 .show();
