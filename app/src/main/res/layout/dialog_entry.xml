@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -7,52 +8,74 @@
 
     <Button
         android:id="@+id/btn_date"
+        style="@style/Widget.App.Button.Tonal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="日期" />
+        android:text="日期"
+        app:icon="@drawable/ic_calendar"
+        app:iconGravity="textStart" />
 
     <RadioGroup
         android:id="@+id/rg_type"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
         <RadioButton
             android:id="@+id/rb_expense"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:buttonTint="@color/expense"
             android:checked="true"
-            android:text="支出" />
+            android:text="支出"
+            android:textSize="15sp" />
 
         <RadioButton
             android:id="@+id/rb_income"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="24dp"
-            android:text="收入" />
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:buttonTint="@color/income"
+            android:text="收入"
+            android:textSize="15sp" />
     </RadioGroup>
 
-    <EditText
-        android:id="@+id/et_amount"
+    <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:hint="金额（元）"
-        android:inputType="numberDecimal" />
+        android:layout_marginTop="10dp"
+        android:hint="金额（元）">
 
-    <EditText
-        android:id="@+id/et_content"
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/et_amount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="numberDecimal" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:hint="内容（如：农药采购、飞防作业收入）"
-        android:inputType="text" />
+        android:layout_marginTop="10dp"
+        android:hint="内容（如：农药采购、飞防作业收入）">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/et_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="text" />
+    </com.google.android.material.textfield.TextInputLayout>
 
     <Button
         android:id="@+id/btn_photo"
+        style="@style/Widget.App.Button.Tonal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="添加发票照片" />
+        android:layout_marginTop="12dp"
+        android:text="添加发票照片"
+        app:icon="@drawable/ic_photo"
+        app:iconGravity="textStart" />
 </LinearLayout>
