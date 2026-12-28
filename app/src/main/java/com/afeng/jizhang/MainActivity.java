@@ -89,6 +89,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         findViewById(R.id.btn_backup).setOnClickListener(v -> backupData());
         findViewById(R.id.btn_restore).setOnClickListener(v -> pickBackup.launch("*/*"));
         findViewById(R.id.btn_import).setOnClickListener(v -> pickImport.launch("*/*"));
+        findViewById(R.id.btn_notes).setOnClickListener(v ->
+                startActivity(new Intent(this, NotesActivity.class)));
 
         EditText etSearch = findViewById(R.id.et_search);
         etSearch.addTextChangedListener(new TextWatcher() {
@@ -601,8 +603,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             db.close();
             new ProfitDbHelper(this).close();
             new TodoDbHelper(this).close();
+            new NoteDbHelper(this).close();
             ZipOutputStream z = new ZipOutputStream(new FileOutputStream(file));
-            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db"}) {
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db"}) {
                 for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
                     zipFile(z, base + suf, getDatabasePath(base + suf));
                 }
@@ -613,8 +616,14 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     if (f.isFile()) zipFile(z, "invoices/" + f.getName(), f);
                 }
             }
+            File[] nimgs = new File(getFilesDir(), "noteimgs").listFiles();
+            if (nimgs != null) {
+                for (File f : nimgs) {
+                    if (f.isFile()) zipFile(z, "noteimgs/" + f.getName(), f);
+                }
+            }
             z.putNextEntry(new ZipEntry("manifest.json"));
-            z.write(("{\"app\":\"jizhang\",\"version\":8,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
+            z.write(("{\"app\":\"jizhang\",\"version\":9,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
             z.closeEntry();
             z.close();
             db = new DbHelper(this);
@@ -653,9 +662,11 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 String n = e.getName();
                 if (n.contains("..") || n.startsWith("/")) continue;
                 File out;
-                if (n.matches("(jizhang|profit|todo)\\.db(-wal|-shm|-journal)?")) {
+                if (n.matches("(jizhang|profit|todo|notes)\\.db(-wal|-shm|-journal)?")) {
                     out = new File(tmp, n);
                 } else if (n.startsWith("invoices/") && n.indexOf('/', 9) < 0 && n.length() > 9) {
+                    out = new File(tmp, n);
+                } else if (n.startsWith("noteimgs/") && n.indexOf('/', 9) < 0 && n.length() > 9) {
                     out = new File(tmp, n);
                 } else {
                     continue;
@@ -675,7 +686,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             }
             new AlertDialog.Builder(this)
                     .setTitle("恢复备份？")
-                    .setMessage("将用备份包覆盖当前全部账目、核算、待办和发票照片。当前数据会被替换，确认继续？")
+                    .setMessage("将用备份包覆盖当前全部账目、核算、待办、笔记和照片。当前数据会被替换，确认继续？")
                     .setPositiveButton("覆盖恢复", (d, w) -> doRestore(tmp))
                     .setNegativeButton("取消", (d, w) -> deleteDir(tmp))
                     .show();
@@ -690,7 +701,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             db.close();
             new ProfitDbHelper(this).close();
             new TodoDbHelper(this).close();
-            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db"}) {
+            new NoteDbHelper(this).close();
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db", "notes.db"}) {
                 for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
                     File cur = getDatabasePath(base + suf);
                     //noinspection ResultOfMethodCallIgnored
@@ -705,16 +717,20 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     }
                 }
             }
-            File invSrc = new File(tmp, "invoices");
-            File[] fs = invSrc.listFiles();
-            if (fs != null) {
-                for (File f : fs) {
-                    if (!f.isFile()) continue;
-                    FileInputStream in = new FileInputStream(f);
-                    FileOutputStream out = new FileOutputStream(new File(invoiceDir(), f.getName()));
-                    copyStream(in, out);
-                    in.close();
-                    out.close();
+            for (String sub : new String[]{"invoices", "noteimgs"}) {
+                File invSrc = new File(tmp, sub);
+                File[] fs = invSrc.listFiles();
+                if (fs != null) {
+                    File dstDir = new File(getFilesDir(), sub);
+                    if (!dstDir.exists()) dstDir.mkdirs();
+                    for (File f : fs) {
+                        if (!f.isFile()) continue;
+                        FileInputStream in = new FileInputStream(f);
+                        FileOutputStream out = new FileOutputStream(new File(dstDir, f.getName()));
+                        copyStream(in, out);
+                        in.close();
+                        out.close();
+                    }
                 }
             }
             deleteDir(tmp);
