@@ -21,6 +21,11 @@
             android:exported="false"
             android:label="飞防利润核算" />
 
+        <activity
+            android:name=".TodoActivity"
+            android:exported="false"
+            android:label="每日待办" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
