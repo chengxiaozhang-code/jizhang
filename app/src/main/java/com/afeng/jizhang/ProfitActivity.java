@@ -18,10 +18,8 @@ import androidx.core.content.FileProvider;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.OutputStreamWriter;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
@@ -65,7 +63,7 @@ public class ProfitActivity extends AppCompatActivity {
         findViewById(R.id.btn_calc).setOnClickListener(v -> compute(true));
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
         findViewById(R.id.btn_history).setOnClickListener(v -> history());
-        findViewById(R.id.btn_p_export).setOnClickListener(v -> exportCsv());
+        findViewById(R.id.btn_p_export).setOnClickListener(v -> exportExcel());
     }
 
     private EditText et(int id) {
@@ -304,11 +302,7 @@ public class ProfitActivity extends AppCompatActivity {
         toast("已载入，可修改后重新计算");
     }
 
-    private static String csvCell(String s) {
-        return "\"" + s.replace("\"", "\"\"") + "\"";
-    }
-
-    private void exportCsv() {
+    private void exportExcel() {
         List<ProfitDbHelper.PRec> list = db.queryAll();
         if (list.isEmpty()) {
             toast("还没有保存过核算记录");
@@ -317,48 +311,48 @@ public class ProfitActivity extends AppCompatActivity {
         try {
             File dir = new File(getCacheDir(), "export");
             if (!dir.exists()) dir.mkdirs();
-            String name = "飞防利润核算_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".csv";
+            String name = "飞防利润核算_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".xlsx";
             File file = new File(dir, name);
-            OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8);
-            w.write('\uFEFF');
-            w.write("日期,收费方式,作业亩数,营收,中国员工底薪,老挝员工底薪,员工提成,飞机折旧,电池折旧,固定成本合计,差旅费,油费,过路费,罚款,其他直接费用,变动成本合计,真实利润,每亩利润,利润率%\n");
+            List<Object[]> rows = new ArrayList<>();
+            rows.add(new Object[]{"日期", "收费方式", "作业亩数", "营收", "中国员工底薪", "老挝员工底薪",
+                    "员工提成", "飞机折旧", "电池折旧", "固定成本合计", "差旅费", "油费", "过路费", "罚款",
+                    "其他直接费用", "变动成本合计", "真实利润", "每亩利润", "利润率%"});
             for (ProfitDbHelper.PRec p : list) {
                 JSONObject in = new JSONObject(p.input);
                 JSONObject r = new JSONObject(p.result);
-                StringBuilder line = new StringBuilder();
-                line.append(csvCell(p.date)).append(',');
-                line.append(in.optBoolean("byMu", true) ? "按亩" : "按水量").append(',');
-                line.append(f(p.mu)).append(',');
-                line.append(f(p.revenue)).append(',');
-                line.append(f(r.optDouble("cnBase", 0))).append(',');
-                line.append(f(r.optDouble("laoBase", 0))).append(',');
-                line.append(f(r.optDouble("commission", 0))).append(',');
-                line.append(f(r.optDouble("planeDep", 0))).append(',');
-                line.append(f(r.optDouble("batteryDep", 0))).append(',');
-                line.append(f(p.fixed)).append(',');
-                line.append(f(r.optDouble("travel", 0))).append(',');
-                line.append(f(r.optDouble("fuel", 0))).append(',');
-                line.append(f(r.optDouble("toll", 0))).append(',');
-                line.append(f(r.optDouble("fine", 0))).append(',');
-                line.append(f(r.optDouble("other", 0))).append(',');
-                line.append(f(p.variable)).append(',');
-                line.append(f(p.profit)).append(',');
-                line.append(f(r.optDouble("perMu", 0))).append(',');
-                line.append(f(r.optDouble("margin", 0)));
-                w.write(line.toString() + "\n");
+                rows.add(new Object[]{
+                        p.date,
+                        in.optBoolean("byMu", true) ? "按亩" : "按水量",
+                        p.mu,
+                        p.revenue,
+                        r.optDouble("cnBase", 0),
+                        r.optDouble("laoBase", 0),
+                        r.optDouble("commission", 0),
+                        r.optDouble("planeDep", 0),
+                        r.optDouble("batteryDep", 0),
+                        p.fixed,
+                        r.optDouble("travel", 0),
+                        r.optDouble("fuel", 0),
+                        r.optDouble("toll", 0),
+                        r.optDouble("fine", 0),
+                        r.optDouble("other", 0),
+                        p.variable,
+                        p.profit,
+                        r.optDouble("perMu", 0),
+                        r.optDouble("margin", 0)});
             }
-            w.close();
+            XlsxWriter.write(file, "利润核算", rows);
 
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
             Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("text/csv");
+            send.setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             send.putExtra(Intent.EXTRA_STREAM, uri);
             send.putExtra(Intent.EXTRA_SUBJECT, name);
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             for (ResolveInfo ri : getPackageManager().queryIntentActivities(send, 0)) {
                 grantUriPermission(ri.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
-            startActivity(Intent.createChooser(send, "导出利润核算表（可存到文档/WPS/微信）"));
+            startActivity(Intent.createChooser(send, "导出利润核算Excel（可存到文档/WPS/微信）"));
         } catch (Exception ex) {
             toast("导出失败：" + ex.getMessage());
         }
