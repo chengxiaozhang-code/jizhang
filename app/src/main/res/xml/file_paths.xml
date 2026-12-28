@@ -6,4 +6,7 @@
     <files-path
         name="invoices"
         path="invoices/" />
+    <files-path
+        name="noteimgs"
+        path="noteimgs/" />
 </paths>

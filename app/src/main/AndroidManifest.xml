@@ -26,6 +26,17 @@
             android:exported="false"
             android:label="每日待办" />
 
+        <activity
+            android:name=".NotesActivity"
+            android:exported="false"
+            android:label="笔记" />
+
+        <activity
+            android:name=".NoteEditActivity"
+            android:exported="false"
+            android:label="编辑笔记"
+            android:windowSoftInputMode="adjustResize" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
