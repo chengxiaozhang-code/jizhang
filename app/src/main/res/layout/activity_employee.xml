@@ -19,7 +19,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="逐人添加姓名与月底薪；勾「出勤」才算进当天核算"
+        android:text="逐人添加姓名、月底薪与提成（元/亩）；勾「出勤」才算进当天核算"
         android:textColor="@color/text_sub"
         android:textSize="12sp" />
 

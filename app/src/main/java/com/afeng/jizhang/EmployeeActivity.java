@@ -17,7 +17,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.util.List;
 import java.util.Locale;
 
-/** 员工管理：添加人员（姓名/中国或老挝/每人月底薪），勾选出勤；点击修改、长按删除。 */
+/** 员工管理：添加人员（姓名/中国或老挝/每人月底薪/每人提成），勾选出勤；点击修改、长按删除。 */
 public class EmployeeActivity extends AppCompatActivity {
 
     private EmployeeDbHelper db;
@@ -58,7 +58,7 @@ public class EmployeeActivity extends AppCompatActivity {
         List<EmployeeDbHelper.Emp> list = db.queryAll();
         if (list.isEmpty()) {
             TextView tv = new TextView(this);
-            tv.setText("还没有员工。点下面「添加员工」，填姓名、中国/老挝、每人月底薪；勾「出勤」的人才会算进当天底薪和提成。");
+            tv.setText("还没有员工。点下面「添加员工」，填姓名、中国/老挝、每人月底薪、每人提成；勾「出勤」的人才会算进当天底薪和提成。");
             tv.setTextColor(getColor(R.color.text_sub));
             tv.setTextSize(14);
             llEmps.addView(tv);
@@ -71,8 +71,8 @@ public class EmployeeActivity extends AppCompatActivity {
             CheckBox cb = v.findViewById(R.id.cb_emp_onduty);
             name.setText(e.name);
             info.setText(e.country == 0
-                    ? "中国 · 月底薪 " + money(e.salary) + " 元 · 提成1元/亩"
-                    : "老挝 · 月底薪 " + money(e.salary) + " 基普 · 提成0.5元/亩");
+                    ? "中国 · 月底薪 " + money(e.salary) + " 元 · 提成 " + money(e.comm) + " 元/亩"
+                    : "老挝 · 月底薪 " + money(e.salary) + " 基普 · 提成 " + money(e.comm) + " 元/亩");
             cb.setChecked(e.onduty);
             cb.setOnCheckedChangeListener((b, checked) -> db.setOnduty(e.id, checked));
             v.setOnClickListener(x -> dialog(e));
@@ -98,16 +98,36 @@ public class EmployeeActivity extends AppCompatActivity {
         final RadioGroup rg = view.findViewById(R.id.rg_emp_country);
         final TextInputLayout tilSalary = view.findViewById(R.id.til_emp_salary);
         final EditText etSalary = view.findViewById(R.id.et_emp_salary);
+        final EditText etComm = view.findViewById(R.id.et_emp_comm);
         final CheckBox cb = view.findViewById(R.id.cb_emp_new_onduty);
+        final double[] lastDefault = {EmployeeDbHelper.DEFAULT_COMM_CN};
         if (old != null) {
             etName.setText(old.name);
             rg.check(old.country == 0 ? R.id.rb_emp_cn : R.id.rb_emp_lao);
             etSalary.setText(money(old.salary));
+            etComm.setText(money(old.comm));
             cb.setChecked(old.onduty);
+            lastDefault[0] = old.country == 0 ? EmployeeDbHelper.DEFAULT_COMM_CN : EmployeeDbHelper.DEFAULT_COMM_LAO;
+        } else {
+            etComm.setText(money(EmployeeDbHelper.DEFAULT_COMM_CN));
         }
-        rg.setOnCheckedChangeListener((g, id) ->
-                tilSalary.setHint(id == R.id.rb_emp_cn ? "每人月底薪（元）" : "每人月底薪（基普）"));
-        tilSalary.setHint(rg.getCheckedRadioButtonId() == R.id.rb_emp_cn ? "每人月底薪（元）" : "每人月底薪（基普）");
+        rg.setOnCheckedChangeListener((g, id) -> {
+            boolean cn = id == R.id.rb_emp_cn;
+            tilSalary.setHint(cn ? "每人月底薪（元）" : "每人月底薪（基普）");
+            double def = cn ? EmployeeDbHelper.DEFAULT_COMM_CN : EmployeeDbHelper.DEFAULT_COMM_LAO;
+            String cur = etComm.getText().toString().trim();
+            double curVal = -1;
+            try {
+                curVal = Double.parseDouble(cur);
+            } catch (Exception ignored) {
+            }
+            if (cur.isEmpty() || Math.abs(curVal - lastDefault[0]) < 1e-9) {
+                etComm.setText(money(def));
+            }
+            lastDefault[0] = def;
+        });
+        tilSalary.setHint(rg.getCheckedRadioButtonId() == R.id.rb_emp_cn || rg.getCheckedRadioButtonId() == -1
+                ? "每人月底薪（元）" : "每人月底薪（基普）");
         new AlertDialog.Builder(this)
                 .setTitle(old == null ? "添加员工" : "修改员工")
                 .setView(view)
@@ -128,9 +148,20 @@ public class EmployeeActivity extends AppCompatActivity {
                         toast("底薪不能为负");
                         return;
                     }
-                    int country = rg.getCheckedRadioButtonId() == R.id.rb_emp_cn ? 0 : 1;
-                    if (old == null) db.insert(name, country, salary, cb.isChecked());
-                    else db.update(old.id, name, country, salary, cb.isChecked());
+                    double comm;
+                    try {
+                        comm = Double.parseDouble(etComm.getText().toString().trim());
+                    } catch (Exception ex) {
+                        toast("提成格式不对（填数字，如 1 或 0.5）");
+                        return;
+                    }
+                    if (comm < 0) {
+                        toast("提成不能为负");
+                        return;
+                    }
+                    int country = rg.getCheckedRadioButtonId() == R.id.rb_emp_lao ? 1 : 0;
+                    if (old == null) db.insert(name, country, salary, cb.isChecked(), comm);
+                    else db.update(old.id, name, country, salary, cb.isChecked(), comm);
                     reload();
                 })
                 .setNegativeButton("取消", null)
