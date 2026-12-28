@@ -13,7 +13,8 @@ import androidx.appcompat.widget.AppCompatEditText;
 /**
  * 笔记正文编辑框（独立组件，只给笔记模块用）：
  * - 点待办行开头的 ☐/☑ 可切换勾选状态
- * - 点图片可弹菜单（查看/前移/后移/删除）
+ * - 点录音/文件/位置/链接 可触发对应操作
+ * - 点图片可弹菜单（编辑/前移/后移/删除）
  * - 不启用 LinkMovementMethod，避免影响正常打字和选中
  */
 public class NoteRichEdit extends AppCompatEditText {
@@ -21,10 +22,23 @@ public class NoteRichEdit extends AppCompatEditText {
     public static final char BOX_OFF = '\u2610'; // ☐
     public static final char BOX_ON = '\u2611';  // ☑
 
+    /** 笔记里的附件/链接标记：kind = audio / file / loc / link，value = 文件名或网址或坐标 */
+    public static class ItemSpan {
+        public final String kind;
+        public final String value;
+
+        public ItemSpan(String kind, String value) {
+            this.kind = kind;
+            this.value = value;
+        }
+    }
+
     public interface Callback {
         void onTodoTap(int lineStart, int lineEndWithNl);
 
         void onImageTap(ImageSpan span, int spanStart);
+
+        void onItemTap(ItemSpan span);
     }
 
     private Callback callback;
@@ -61,9 +75,21 @@ public class NoteRichEdit extends AppCompatEditText {
                     callback.onTodoTap(ls, le);
                     return true;
                 }
-                // 再判图片
                 if (cs instanceof Spanned) {
                     Spanned sp = (Spanned) cs;
+                    // 再判 录音/文件/位置/链接
+                    ItemSpan[] its = sp.getSpans(off, Math.min(cs.length(), off + 1), ItemSpan.class);
+                    if (its != null && its.length > 0) {
+                        for (ItemSpan it : its) {
+                            int s = sp.getSpanStart(it);
+                            int e = sp.getSpanEnd(it);
+                            if (off >= s && off < e) {
+                                callback.onItemTap(it);
+                                return true;
+                            }
+                        }
+                    }
+                    // 再判图片
                     ImageSpan[] imgs = sp.getSpans(off, Math.min(cs.length(), off + 1), ImageSpan.class);
                     if (imgs != null && imgs.length > 0) {
                         ImageSpan hit = null;
