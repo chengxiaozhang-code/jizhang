@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/bg">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -9,198 +11,417 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="飞防利润核算"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_icon_in"
+                android:padding="10dp"
+                android:src="@drawable/ic_chart"
+                app:tint="@color/primary" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:text="飞防利润核算"
+                android:textColor="@color/text_main"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btn_p_date"
+            style="@style/Widget.App.Button.Tonal"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="日期" />
-
-        <EditText
-            android:id="@+id/et_mu"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="当天作业亩数"
-            android:inputType="numberDecimal" />
-
-        <RadioGroup
-            android:id="@+id/rg_mode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/rb_mu"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="按亩收费" />
-
-            <RadioButton
-                android:id="@+id/rb_water"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="24dp"
-                android:text="按水量收费" />
-        </RadioGroup>
-
-        <EditText
-            android:id="@+id/et_price_mu"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="每亩收费单价（元）"
-            android:inputType="numberDecimal" />
-
-        <EditText
-            android:id="@+id/et_liters"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="实际用水量（升，按水量时填）"
-            android:inputType="numberDecimal" />
-
-        <EditText
-            android:id="@+id/et_price_liter"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="每升收费单价（元，按水量时填）"
-            android:inputType="numberDecimal" />
-
-        <TextView
-            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="固定成本参数"
-            android:textStyle="bold" />
+            android:text="日期"
+            app:icon="@drawable/ic_calendar"
+            app:iconGravity="textStart" />
 
-        <EditText
-            android:id="@+id/et_cn_count"
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.App.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="中国员工人数（当天出勤）"
-            android:inputType="number" />
+            android:layout_marginTop="12dp">
 
-        <EditText
-            android:id="@+id/et_cn_salary"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:layout_width="4dp"
+                        android:layout_height="16dp"
+                        android:background="@drawable/bg_accent" />
+
+                    <TextView
+                        style="@style/TextAppearance.App.Section"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="客户营收" />
+                </LinearLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="当天作业亩数">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_mu"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <RadioGroup
+                    android:id="@+id/rg_mode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rb_mu"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:checked="true"
+                        android:text="按亩收费" />
+
+                    <RadioButton
+                        android:id="@+id/rb_water"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="按水量收费" />
+                </RadioGroup>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:hint="每亩收费单价（元）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_price_mu"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="实际用水量（升，按水量时填）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_liters"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="每升收费单价（元，按水量时填）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_price_liter"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.App.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="中国员工每人月底薪（元）"
-            android:inputType="numberDecimal" />
+            android:layout_marginTop="12dp">
 
-        <EditText
-            android:id="@+id/et_lao_count"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:layout_width="4dp"
+                        android:layout_height="16dp"
+                        android:background="@drawable/bg_accent" />
+
+                    <TextView
+                        style="@style/TextAppearance.App.Section"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="固定成本参数" />
+                </LinearLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="中国员工人数（当天出勤）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_cn_count"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="中国员工每人月底薪（元）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_cn_salary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="老挝员工人数（当天出勤）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_lao_count"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="老挝员工每人月底薪（基普）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_lao_salary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="当日锁定汇率（基普/元）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_rate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal"
+                        android:text="3400" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="当天使用飞机数量（架）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_planes"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="电池实际循环数（留空按亩数÷6算）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_cycles"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.App.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="老挝员工人数（当天出勤）"
-            android:inputType="number" />
+            android:layout_marginTop="12dp">
 
-        <EditText
-            android:id="@+id/et_lao_salary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="老挝员工每人月底薪（基普）"
-            android:inputType="numberDecimal" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
 
-        <EditText
-            android:id="@+id/et_rate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="当日锁定汇率（基普/元）"
-            android:inputType="numberDecimal"
-            android:text="3400" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-        <EditText
-            android:id="@+id/et_planes"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="当天使用飞机数量（架）"
-            android:inputType="number" />
+                    <View
+                        android:layout_width="4dp"
+                        android:layout_height="16dp"
+                        android:background="@drawable/bg_accent" />
 
-        <EditText
-            android:id="@+id/et_cycles"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="电池实际循环数（留空按亩数÷6算）"
-            android:inputType="numberDecimal" />
+                    <TextView
+                        style="@style/TextAppearance.App.Section"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="变动成本（元，没有就留空）" />
+                </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="变动成本（元，没有就留空）"
-            android:textStyle="bold" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="差旅费">
 
-        <EditText
-            android:id="@+id/et_travel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="差旅费"
-            android:inputType="numberDecimal" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_travel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-        <EditText
-            android:id="@+id/et_fuel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="油费"
-            android:inputType="numberDecimal" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="油费">
 
-        <EditText
-            android:id="@+id/et_toll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="过路费"
-            android:inputType="numberDecimal" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_fuel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-        <EditText
-            android:id="@+id/et_fine"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="罚款"
-            android:inputType="numberDecimal" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="过路费">
 
-        <EditText
-            android:id="@+id/et_other"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="其他直接费用（餐费/住宿/运输/临时雇工/耗材）"
-            android:inputType="numberDecimal" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_toll"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="罚款">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_fine"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="其他直接费用（餐费/住宿/运输/临时雇工/耗材）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_other"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_calc"
+                style="@style/Widget.App.Button.Filled"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="计算利润" />
+                android:text="计算利润"
+                app:icon="@drawable/ic_chart"
+                app:iconGravity="textStart" />
 
             <Button
                 android:id="@+id/btn_save"
+                style="@style/Widget.App.Button.Tonal"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:text="保存记录" />
+                android:text="保存记录"
+                app:icon="@drawable/ic_save"
+                app:iconGravity="textStart" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tv_result"
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:textSize="15sp"
-            android:textIsSelectable="true" />
+            app:cardBackgroundColor="@color/primary_container"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp">
+
+            <TextView
+                android:id="@+id/tv_result"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="14dp"
+                android:textColor="@color/on_primary_container"
+                android:textIsSelectable="true"
+                android:textSize="15sp" />
+        </com.google.android.material.card.MaterialCardView>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -210,18 +431,24 @@
 
             <Button
                 android:id="@+id/btn_history"
+                style="@style/Widget.App.Button.Tonal"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="核算历史" />
+                android:text="核算历史"
+                app:icon="@drawable/ic_history"
+                app:iconGravity="textStart" />
 
             <Button
                 android:id="@+id/btn_p_export"
+                style="@style/Widget.App.Button.Tonal"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:text="导出核算表" />
+                android:text="导出核算表"
+                app:icon="@drawable/ic_export"
+                app:iconGravity="textStart" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

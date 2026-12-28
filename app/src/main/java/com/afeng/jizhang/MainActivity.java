@@ -38,7 +38,10 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
     private DbHelper db;
     private final List<Entry> data = new ArrayList<>();
     private EntryAdapter adapter;
-    private TextView tvSummary;
+    private TextView tvMonth;
+    private TextView tvIn;
+    private TextView tvOut;
+    private TextView tvBalance;
     private Button btnTodo;
     private final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
 
@@ -52,7 +55,10 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         db = new DbHelper(this);
-        tvSummary = findViewById(R.id.tv_summary);
+        tvMonth = findViewById(R.id.tv_month);
+        tvIn = findViewById(R.id.tv_in);
+        tvOut = findViewById(R.id.tv_out);
+        tvBalance = findViewById(R.id.tv_balance);
         RecyclerView rv = findViewById(R.id.rv_list);
         rv.setLayoutManager(new LinearLayoutManager(this));
         adapter = new EntryAdapter(data, this);
@@ -168,8 +174,10 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 else out += e.amount;
             }
         }
-        tvSummary.setText(String.format(Locale.CHINA,
-                "本月收入 %.2f    本月支出 %.2f    结余 %.2f", in, out, in - out));
+        tvMonth.setText(new SimpleDateFormat("yyyy年M月", Locale.CHINA).format(new Date()) + " · 结余");
+        tvBalance.setText(String.format(Locale.CHINA, "%.2f", in - out));
+        tvIn.setText(String.format(Locale.CHINA, "%.2f", in));
+        tvOut.setText(String.format(Locale.CHINA, "%.2f", out));
     }
 
     private void showEntryDialog(final Entry old) {

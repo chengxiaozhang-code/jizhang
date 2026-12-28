@@ -2,17 +2,20 @@ package com.afeng.jizhang;
 
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.content.res.ColorStateList;
 import android.graphics.Paint;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.card.MaterialCardView;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -20,7 +23,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 每日待办事项：按日期管理，勾选完成，长按删除。
+ * 每日待办事项：按日期管理，勾选完成，长按删除。v1.5 卡片式行。
  */
 public class TodoActivity extends AppCompatActivity {
 
@@ -30,7 +33,7 @@ public class TodoActivity extends AppCompatActivity {
     private Button btnDate;
     private LinearLayout llItems;
     private EditText etTodo;
-    private TextView tvEmpty;
+    private View llEmpty;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,7 +42,7 @@ public class TodoActivity extends AppCompatActivity {
         db = new TodoDbHelper(this);
         llItems = findViewById(R.id.ll_items);
         etTodo = findViewById(R.id.et_todo);
-        tvEmpty = findViewById(R.id.tv_empty);
+        llEmpty = findViewById(R.id.ll_empty);
         btnDate = findViewById(R.id.btn_t_date);
         btnDate.setText("日期：" + sdf.format(cal.getTime()));
         btnDate.setOnClickListener(v -> new DatePickerDialog(this,
@@ -71,13 +74,25 @@ public class TodoActivity extends AppCompatActivity {
     private void reload() {
         llItems.removeAllViews();
         List<TodoDbHelper.Todo> list = db.queryByDate(sdf.format(cal.getTime()));
-        tvEmpty.setVisibility(list.isEmpty() ? TextView.VISIBLE : TextView.GONE);
-        int pad = (int) (getResources().getDisplayMetrics().density * 8);
+        llEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (12 * d);
         for (final TodoDbHelper.Todo t : list) {
+            MaterialCardView card = new MaterialCardView(this);
+            card.setRadius(14 * d);
+            card.setCardElevation(1 * d);
+            card.setCardBackgroundColor(0xFFFFFFFF);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = (int) (8 * d);
+            card.setLayoutParams(lp);
+
             CheckBox cb = new CheckBox(this);
             cb.setText(t.text);
             cb.setTextSize(16);
             cb.setPadding(pad, pad, pad, pad);
+            cb.setMinHeight((int) (48 * d));
+            cb.setButtonTintList(ColorStateList.valueOf(0xFF178A5B));
             cb.setChecked(t.done);
             applyStrike(cb, t.done);
             cb.setOnCheckedChangeListener((btn, checked) -> {
@@ -88,7 +103,7 @@ public class TodoActivity extends AppCompatActivity {
                 new AlertDialog.Builder(this)
                         .setTitle("删除这条待办？")
                         .setMessage(t.text)
-                        .setPositiveButton("删除", (d, w) -> {
+                        .setPositiveButton("删除", (d2, w) -> {
                             db.delete(t.id);
                             reload();
                         })
@@ -96,7 +111,8 @@ public class TodoActivity extends AppCompatActivity {
                         .show();
                 return true;
             });
-            llItems.addView(cb);
+            card.addView(cb);
+            llItems.addView(card);
         }
     }
 
@@ -106,7 +122,7 @@ public class TodoActivity extends AppCompatActivity {
             cb.setTextColor(0xFF999999);
         } else {
             cb.setPaintFlags(cb.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
-            cb.setTextColor(0xFF222222);
+            cb.setTextColor(0xFF1B1F1D);
         }
     }
 }
