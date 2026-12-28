@@ -51,6 +51,19 @@ public class DbHelper extends SQLiteOpenHelper {
         return getWritableDatabase().delete("entries", "id=?", new String[]{String.valueOf(id)});
     }
 
+    /** v3.0：按日期查当天的每一笔（用于飞防核算变动成本自动带入），按录入先后排序。 */
+    public List<Entry> queryByDate(String date) {
+        List<Entry> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,date,type,amount,content,photo FROM entries WHERE date=? ORDER BY id ASC",
+                new String[]{date});
+        while (c.moveToNext()) {
+            list.add(new Entry(c.getLong(0), c.getString(1), c.getInt(2), c.getDouble(3), c.getString(4), c.getString(5)));
+        }
+        c.close();
+        return list;
+    }
+
     public List<Entry> queryAll() {
         List<Entry> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
