@@ -641,7 +641,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         System.arraycopy(BG_COLOR_NAMES, 0, names, 0, BG_COLOR_NAMES.length);
         names[BG_COLOR_NAMES.length] = "清除高亮";
         new AlertDialog.Builder(this).setTitle("选择背景高亮颜色")
-                .setItems(BG_COLOR_NAMES, (d, w) -> applyBg(w < BG_COLORS.length ? BG_COLORS[w] : 0))
+                .setItems(names, (d, w) -> applyBg(w < BG_COLORS.length ? BG_COLORS[w] : 0))
                 .setNegativeButton("取消", null).show();
     }
 
