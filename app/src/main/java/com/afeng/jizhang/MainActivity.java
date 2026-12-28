@@ -470,7 +470,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
     // ---------- 备份 / 恢复 ----------
 
     private static void zipFile(ZipOutputStream z, String entry, File f) throws Exception {
-        if (!f.exists()) return;
+        if (f == null || !f.exists()) return;
         z.putNextEntry(new ZipEntry(entry));
         FileInputStream in = new FileInputStream(f);
         byte[] buf = new byte[8192];
@@ -521,7 +521,6 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     if (f.isFile()) zipFile(z, "invoices/" + f.getName(), f);
                 }
             }
-            zipFile(z, "manifest.json", null);
             z.putNextEntry(new ZipEntry("manifest.json"));
             z.write(("{\"app\":\"jizhang\",\"version\":7,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
             z.closeEntry();

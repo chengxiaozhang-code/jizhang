@@ -3,6 +3,7 @@ package com.afeng.jizhang;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
@@ -31,6 +32,7 @@ import java.util.Locale;
  * 常量：飞机 34000/2年/365天=46.58元/架/天；电池 5800/1500循环=3.87元/循环，6亩/循环；
  * 提成：中国员工1元/亩、老挝员工0.5元/亩；底薪按月30天折算；老挝底薪按当日锁定汇率折人民币。
  * 金额逐项保留两位小数后求和，与规则示例一致。
+ * v1.6：自动记住上次参数；历史标题显示累计利润/累计亩数。
  */
 public class ProfitActivity extends AppCompatActivity {
 
@@ -64,6 +66,15 @@ public class ProfitActivity extends AppCompatActivity {
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
         findViewById(R.id.btn_history).setOnClickListener(v -> history());
         findViewById(R.id.btn_p_export).setOnClickListener(v -> exportExcel());
+
+        SharedPreferences sp = getSharedPreferences("profit", MODE_PRIVATE);
+        String last = sp.getString("lastInput", null);
+        if (last != null) {
+            try {
+                applyInput(new JSONObject(last), false);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private EditText et(int id) {
@@ -171,6 +182,9 @@ public class ProfitActivity extends AppCompatActivity {
             lastResult.put("profit", profit);
             lastResult.put("perMu", perMu);
             lastResult.put("margin", margin);
+
+            getSharedPreferences("profit", MODE_PRIVATE).edit()
+                    .putString("lastInput", lastInput.toString()).apply();
         } catch (Exception e) {
             toast("内部错误：" + e.getMessage());
             return false;
@@ -238,13 +252,16 @@ public class ProfitActivity extends AppCompatActivity {
             toast("还没有保存过核算记录");
             return;
         }
+        double totalProfit = 0, totalMu = 0;
         String[] items = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             ProfitDbHelper.PRec p = list.get(i);
+            totalProfit += p.profit;
+            totalMu += p.mu;
             items[i] = p.date + "　利润 " + f(p.profit) + " 元　" + f(p.mu) + " 亩";
         }
         new AlertDialog.Builder(this)
-                .setTitle("核算历史（点击查看）")
+                .setTitle("核算历史　累计利润 " + f(totalProfit) + " 元 / " + f(totalMu) + " 亩")
                 .setItems(items, (d, which) -> showRecord(list.get(which)))
                 .setNegativeButton("关闭", null)
                 .show();
@@ -275,11 +292,19 @@ public class ProfitActivity extends AppCompatActivity {
     }
 
     private void loadInput(JSONObject in) {
-        try {
-            cal.setTime(sdf.parse(in.optString("date", sdf.format(new Date()))));
-        } catch (Exception ignored) {
+        applyInput(in, true);
+        compute(true);
+        toast("已载入，可修改后重新计算");
+    }
+
+    private void applyInput(JSONObject in, boolean withDate) {
+        if (withDate) {
+            try {
+                cal.setTime(sdf.parse(in.optString("date", sdf.format(new Date()))));
+            } catch (Exception ignored) {
+            }
+            btnDate.setText("日期：" + sdf.format(cal.getTime()));
         }
-        btnDate.setText("日期：" + sdf.format(cal.getTime()));
         RadioGroup rg = findViewById(R.id.rg_mode);
         rg.check(in.optBoolean("byMu", true) ? R.id.rb_mu : R.id.rb_water);
         et(R.id.et_mu).setText(numStr(in.optDouble("mu", 0)));
@@ -298,8 +323,6 @@ public class ProfitActivity extends AppCompatActivity {
         et(R.id.et_toll).setText(numStr(in.optDouble("toll", 0)));
         et(R.id.et_fine).setText(numStr(in.optDouble("fine", 0)));
         et(R.id.et_other).setText(numStr(in.optDouble("other", 0)));
-        compute(true);
-        toast("已载入，可修改后重新计算");
     }
 
     private void exportExcel() {
