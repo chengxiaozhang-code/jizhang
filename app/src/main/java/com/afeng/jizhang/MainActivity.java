@@ -37,6 +37,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
     private final List<Entry> data = new ArrayList<>();
     private EntryAdapter adapter;
     private TextView tvSummary;
+    private Button btnTodo;
     private final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
 
     private ActivityResultLauncher<String> pickPhoto;
@@ -58,10 +59,21 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         findViewById(R.id.btn_export).setOnClickListener(v -> exportExcel());
         findViewById(R.id.btn_profit).setOnClickListener(v ->
                 startActivity(new Intent(this, ProfitActivity.class)));
+        btnTodo = findViewById(R.id.btn_todo);
+        btnTodo.setOnClickListener(v -> startActivity(new Intent(this, TodoActivity.class)));
         pickPhoto = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
             if (uri != null) onPhotoPicked(uri);
         });
         reload();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TodoDbHelper tdb = new TodoDbHelper(this);
+        int n = tdb.countUndone(sdf.format(new Date()));
+        tdb.close();
+        btnTodo.setText(n > 0 ? "今日待办（" + n + "件未完成）" : "今日待办");
     }
 
     private void toast(String s) {
