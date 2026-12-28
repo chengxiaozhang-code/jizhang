@@ -3,7 +3,6 @@ package com.afeng.jizhang;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -36,6 +35,7 @@ import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -58,10 +58,11 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
     private final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
 
     private String keyword = "";
-    private String filterMonth = null; // null=全部
+    private String filterMonth = null;
 
     private ActivityResultLauncher<String> pickPhoto;
     private ActivityResultLauncher<String> pickBackup;
+    private ActivityResultLauncher<String> pickImport;
     private final List<String> dlgPhotos = new ArrayList<>();
     private List<String> dlgOrigPhotos = new ArrayList<>();
     private LinearLayout dlgPhotoBox;
@@ -87,6 +88,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         btnTodo.setOnClickListener(v -> startActivity(new Intent(this, TodoActivity.class)));
         findViewById(R.id.btn_backup).setOnClickListener(v -> backupData());
         findViewById(R.id.btn_restore).setOnClickListener(v -> pickBackup.launch("*/*"));
+        findViewById(R.id.btn_import).setOnClickListener(v -> pickImport.launch("*/*"));
 
         EditText etSearch = findViewById(R.id.et_search);
         etSearch.addTextChangedListener(new TextWatcher() {
@@ -105,6 +107,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         });
         pickBackup = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
             if (uri != null) restoreBackup(uri);
+        });
+        pickImport = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            if (uri != null) importExcel(uri);
         });
         reload();
     }
@@ -270,7 +275,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         final List<String> opts = new ArrayList<>();
         opts.add("全部月份");
         List<String> desc = new ArrayList<>(months);
-        java.util.Collections.reverse(desc);
+        Collections.reverse(desc);
         opts.addAll(desc);
         new AlertDialog.Builder(this)
                 .setTitle("按月份查看")
@@ -379,7 +384,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 .show();
     }
 
-    // ---------- 导出 Excel（多发票叠放） ----------
+    // ---------- 导出 Excel ----------
 
     private void exportExcel() {
         if (data.isEmpty()) {
@@ -467,6 +472,93 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         }
     }
 
+    // ---------- 导入 Excel（恢复账目+发票） ----------
+
+    @SuppressWarnings("unchecked")
+    private void importExcel(Uri uri) {
+        try {
+            File tmp = new File(getCacheDir(), "import_tmp.xlsx");
+            InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                toast("读不到文件");
+                return;
+            }
+            FileOutputStream out = new FileOutputStream(tmp);
+            copyStream(in, out);
+            in.close();
+            out.close();
+            final XlsxReader.Book book = XlsxReader.read(tmp);
+            if (book.rows.isEmpty()) {
+                toast("空表格");
+                return;
+            }
+            String[] head = book.rows.get(0);
+            boolean ok = head.length >= 4 && "日期".equals(head[0]) && "类型".equals(head[1])
+                    && "金额".equals(head[2]) && "内容".equals(head[3]);
+            if (!ok) {
+                toast("不是本App导出的记账表");
+                return;
+            }
+            final List<Object[]> pending = new ArrayList<>();
+            int photoCount = 0;
+            for (int i = 1; i < book.rows.size(); i++) {
+                String[] r = book.rows.get(i);
+                if (r.length < 4 || "合计".equals(r[0]) || r[0].length() != 10) continue;
+                double amt;
+                try {
+                    amt = Double.parseDouble(r[2]);
+                } catch (Exception e) {
+                    continue;
+                }
+                List<XlsxReader.ImgRef> refs = new ArrayList<>();
+                for (XlsxReader.ImgRef ir : book.imgs) {
+                    if (ir.row == i && ir.col == 4) refs.add(ir);
+                }
+                Collections.sort(refs, (x, y) -> Long.compare(x.offY, y.offY));
+                pending.add(new Object[]{r[0], "收入".equals(r[1]) ? 1 : 0, amt, r[3], refs});
+                photoCount += refs.size();
+            }
+            if (pending.isEmpty()) {
+                toast("没识别到可导入的账目");
+                return;
+            }
+            final int pc = photoCount;
+            final int nc = pending.size();
+            new AlertDialog.Builder(this)
+                    .setTitle("导入账目？")
+                    .setMessage("识别到 " + nc + " 笔账、" + pc + " 张发票照片。将追加到当前账本（不删现有记录）。继续？")
+                    .setPositiveButton("导入", (d, w) -> {
+                        int done = 0, photos = 0;
+                        for (Object[] p : pending) {
+                            List<String> names = new ArrayList<>();
+                            for (XlsxReader.ImgRef ir : (List<XlsxReader.ImgRef>) p[4]) {
+                                byte[] bytes = book.media.get(ir.media);
+                                if (bytes == null) continue;
+                                String ext = ir.media.endsWith(".png") ? "png" : "jpg";
+                                File f = new File(invoiceDir(),
+                                        System.currentTimeMillis() + "_" + (int) (Math.random() * 100000) + "." + ext);
+                                try {
+                                    FileOutputStream fo = new FileOutputStream(f);
+                                    fo.write(bytes);
+                                    fo.close();
+                                    names.add(f.getName());
+                                    photos++;
+                                } catch (Exception ignored) {
+                                }
+                            }
+                            db.insert((String) p[0], (Integer) p[1], (Double) p[2], (String) p[3], Entry.pack(names));
+                            done++;
+                        }
+                        reload();
+                        toast("已导入 " + done + " 笔账、" + photos + " 张发票");
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        } catch (Exception ex) {
+            toast("导入失败：" + ex.getMessage());
+        }
+    }
+
     // ---------- 备份 / 恢复 ----------
 
     private static void zipFile(ZipOutputStream z, String entry, File f) throws Exception {
@@ -522,7 +614,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 }
             }
             z.putNextEntry(new ZipEntry("manifest.json"));
-            z.write(("{\"app\":\"jizhang\",\"version\":7,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
+            z.write(("{\"app\":\"jizhang\",\"version\":8,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
             z.closeEntry();
             z.close();
             db = new DbHelper(this);

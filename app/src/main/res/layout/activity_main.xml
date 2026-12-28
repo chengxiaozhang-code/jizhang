@@ -237,7 +237,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="备份数据"
+            android:text="备份"
             app:icon="@drawable/ic_save"
             app:iconGravity="textStart" />
 
@@ -246,10 +246,21 @@
             style="@style/Widget.App.Button.Tonal"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="恢复备份"
+            android:text="恢复"
             app:icon="@drawable/ic_history"
+            app:iconGravity="textStart" />
+
+        <Button
+            android:id="@+id/btn_import"
+            style="@style/Widget.App.Button.Tonal"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="导入表格"
+            app:icon="@drawable/ic_export"
             app:iconGravity="textStart" />
     </LinearLayout>
 </LinearLayout>
