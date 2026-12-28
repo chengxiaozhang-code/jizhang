@@ -49,6 +49,10 @@ public class TodoDbHelper extends SQLiteOpenHelper {
         return getWritableDatabase().delete("todo", "id=?", new String[]{String.valueOf(id)});
     }
 
+    public int deleteDone(String date) {
+        return getWritableDatabase().delete("todo", "date=? AND done=1", new String[]{date});
+    }
+
     public List<Todo> queryByDate(String date) {
         List<Todo> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(

@@ -15,19 +15,20 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * 最小 xlsx 生成器：零第三方依赖。
- * v1.4：字符串改用 sharedStrings（Excel 原生格式，手机预览器全兼容，修复 inlineStr 文字不显示问题）；
- * 支持把发票照片嵌入表格对应行（drawing + media）。
- * 已在 JDK17 结构测试 19 项全过，并经 Excel 与 WPS 真实打开验证（文字/数字/图片均正常）。
+ * sharedStrings 标准格式（手机预览器全兼容）；支持图片嵌入，同一行可叠放多张（offY/rowHt）。
+ * JDK17 结构测试 + Excel/WPS 真实打开验证通过。
  */
 public class XlsxWriter {
 
-    /** 图片锚点：row/col 为 0 起始的行列号；w/h 为显示像素尺寸；file 为 jpg/png 文件。 */
+    /** 图片锚点：row/col 为 0 起始行列号；w/h 显示像素；offY 行内垂直偏移(EMU)；rowHt 行高(磅,0=默认82)。 */
     public static class Img {
         public int row;
         public int col;
         public File file;
         public int w;
         public int h;
+        public long offY;
+        public int rowHt;
     }
 
     private static final int EMU_PER_PX = 9525;
@@ -43,18 +44,20 @@ public class XlsxWriter {
             if (im != null && im.file != null && im.file.exists() && im.w > 0 && im.h > 0) use.add(im);
         }
 
-        // ---- 共享字符串 ----
         Map<String, Integer> ss = new LinkedHashMap<String, Integer>();
         int ssTotal = 0;
         StringBuilder sd = new StringBuilder();
-        boolean[] hasImg = new boolean[rows.size()];
+        int[] rowHtArr = new int[rows.size()];
         for (Img im : use) {
-            if (im.row >= 0 && im.row < rows.size()) hasImg[im.row] = true;
+            if (im.row >= 0 && im.row < rows.size()) {
+                int ht = im.rowHt > 0 ? im.rowHt : 82;
+                if (ht > rowHtArr[im.row]) rowHtArr[im.row] = ht;
+            }
         }
         for (int i = 0; i < rows.size(); i++) {
             Object[] row = rows.get(i);
             sd.append("<row r=\"").append(i + 1).append("\"");
-            if (hasImg[i]) sd.append(" ht=\"82\" customHeight=\"1\"");
+            if (rowHtArr[i] > 0) sd.append(" ht=\"").append(rowHtArr[i]).append("\" customHeight=\"1\"");
             sd.append(">");
             for (int j = 0; j < row.length; j++) {
                 String ref = colName(j) + (i + 1);
@@ -171,7 +174,7 @@ public class XlsxWriter {
                 String ext = n.endsWith(".png") ? "png" : "jpg";
                 dr.append("<xdr:oneCellAnchor>");
                 dr.append("<xdr:from><xdr:col>").append(im.col).append("</xdr:col><xdr:colOff>0</xdr:colOff>")
-                  .append("<xdr:row>").append(im.row).append("</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>");
+                  .append("<xdr:row>").append(im.row).append("</xdr:row><xdr:rowOff>").append(im.offY).append("</xdr:rowOff></xdr:from>");
                 dr.append("<xdr:ext cx=\"").append(cx).append("\" cy=\"").append(cy).append("\"/>");
                 dr.append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"").append(k + 1).append("\" name=\"invoice").append(k + 1).append("\"/>");
                 dr.append("<xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>");

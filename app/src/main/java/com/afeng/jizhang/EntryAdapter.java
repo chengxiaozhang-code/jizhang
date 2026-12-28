@@ -39,7 +39,9 @@ public class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.VH> {
         Entry e = data.get(position);
         h.date.setText(e.date);
         h.content.setText(e.content);
-        h.photo.setVisibility(e.photo != null ? View.VISIBLE : View.GONE);
+        List<String> ps = e.photoList();
+        h.photo.setVisibility(ps.isEmpty() ? View.GONE : View.VISIBLE);
+        h.photo.setText(ps.size() > 1 ? "📷 发票×" + ps.size() : "📷 发票");
         if (e.type == 1) {
             h.icon.setText("收");
             h.icon.setBackgroundResource(R.drawable.bg_icon_in);
