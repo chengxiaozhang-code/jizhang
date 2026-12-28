@@ -12,12 +12,12 @@ import java.util.List;
 public class DbHelper extends SQLiteOpenHelper {
 
     public DbHelper(Context c) {
-        super(c, "jizhang.db", null, 2);
+        super(c, "jizhang.db", null, 3);
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, type INTEGER NOT NULL, amount REAL NOT NULL, content TEXT NOT NULL, photo TEXT)");
+        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, type INTEGER NOT NULL, amount REAL NOT NULL, content TEXT NOT NULL, photo TEXT, cur INTEGER NOT NULL DEFAULT 0)");
     }
 
     @Override
@@ -25,25 +25,38 @@ public class DbHelper extends SQLiteOpenHelper {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE entries ADD COLUMN photo TEXT");
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE entries ADD COLUMN cur INTEGER NOT NULL DEFAULT 0");
+        }
     }
 
     public long insert(String date, int type, double amount, String content, String photo) {
+        return insert(date, type, amount, content, photo, 0);
+    }
+
+    public long insert(String date, int type, double amount, String content, String photo, int cur) {
         ContentValues v = new ContentValues();
         v.put("date", date);
         v.put("type", type);
         v.put("amount", amount);
         v.put("content", content);
         v.put("photo", photo);
+        v.put("cur", cur);
         return getWritableDatabase().insert("entries", null, v);
     }
 
     public int update(long id, String date, int type, double amount, String content, String photo) {
+        return update(id, date, type, amount, content, photo, 0);
+    }
+
+    public int update(long id, String date, int type, double amount, String content, String photo, int cur) {
         ContentValues v = new ContentValues();
         v.put("date", date);
         v.put("type", type);
         v.put("amount", amount);
         v.put("content", content);
         v.put("photo", photo);
+        v.put("cur", cur);
         return getWritableDatabase().update("entries", v, "id=?", new String[]{String.valueOf(id)});
     }
 
@@ -55,10 +68,10 @@ public class DbHelper extends SQLiteOpenHelper {
     public List<Entry> queryByDate(String date) {
         List<Entry> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,date,type,amount,content,photo FROM entries WHERE date=? ORDER BY id ASC",
+                "SELECT id,date,type,amount,content,photo,cur FROM entries WHERE date=? ORDER BY id ASC",
                 new String[]{date});
         while (c.moveToNext()) {
-            list.add(new Entry(c.getLong(0), c.getString(1), c.getInt(2), c.getDouble(3), c.getString(4), c.getString(5)));
+            list.add(new Entry(c.getLong(0), c.getString(1), c.getInt(2), c.getDouble(3), c.getString(4), c.getString(5), c.getInt(6)));
         }
         c.close();
         return list;
@@ -67,9 +80,9 @@ public class DbHelper extends SQLiteOpenHelper {
     public List<Entry> queryAll() {
         List<Entry> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,date,type,amount,content,photo FROM entries ORDER BY date DESC, id DESC", null);
+                "SELECT id,date,type,amount,content,photo,cur FROM entries ORDER BY date DESC, id DESC", null);
         while (c.moveToNext()) {
-            list.add(new Entry(c.getLong(0), c.getString(1), c.getInt(2), c.getDouble(3), c.getString(4), c.getString(5)));
+            list.add(new Entry(c.getLong(0), c.getString(1), c.getInt(2), c.getDouble(3), c.getString(4), c.getString(5), c.getInt(6)));
         }
         c.close();
         return list;

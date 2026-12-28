@@ -43,7 +43,44 @@
             android:textSize="15sp" />
     </RadioGroup>
 
+    <RadioGroup
+        android:id="@+id/rg_cur"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/rb_cur_cny"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:checked="true"
+            android:text="人民币（元）"
+            android:textSize="15sp" />
+
+        <RadioButton
+            android:id="@+id/rb_cur_lak"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="老币（基普）"
+            android:textSize="15sp" />
+    </RadioGroup>
+
+    <TextView
+        android:id="@+id/tv_cur_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginStart="4dp"
+        android:text="按实际收付的币种选：人民币就填元，老币就填基普（如 1200000）。飞防核算会自动按当日汇率把老币折成人民币。"
+        android:textColor="@color/text_sub"
+        android:textSize="12sp" />
+
     <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/til_amount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"

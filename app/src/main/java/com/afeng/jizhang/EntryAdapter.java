@@ -46,13 +46,17 @@ public class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.VH> {
             h.icon.setText("收");
             h.icon.setBackgroundResource(R.drawable.bg_icon_in);
             h.icon.setTextColor(Color.parseColor("#178A5B"));
-            h.amount.setText(String.format(Locale.CHINA, "+%.2f", e.amount));
+            h.amount.setText(e.cur == 1
+                    ? "+" + String.format(Locale.CHINA, "%,.0f", e.amount) + " 基普"
+                    : String.format(Locale.CHINA, "+%.2f", e.amount));
             h.amount.setTextColor(Color.parseColor("#178A5B"));
         } else {
             h.icon.setText("支");
             h.icon.setBackgroundResource(R.drawable.bg_icon_out);
             h.icon.setTextColor(Color.parseColor("#D64545"));
-            h.amount.setText(String.format(Locale.CHINA, "-%.2f", e.amount));
+            h.amount.setText(e.cur == 1
+                    ? "-" + String.format(Locale.CHINA, "%,.0f", e.amount) + " 基普"
+                    : String.format(Locale.CHINA, "-%.2f", e.amount));
             h.amount.setTextColor(Color.parseColor("#D64545"));
         }
         h.itemView.setOnClickListener(v -> listener.onClick(e));
