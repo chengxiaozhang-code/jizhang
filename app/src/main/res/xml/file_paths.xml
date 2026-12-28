@@ -9,4 +9,7 @@
     <files-path
         name="noteimgs"
         path="noteimgs/" />
+    <files-path
+        name="notefiles"
+        path="notefiles/" />
 </paths>
