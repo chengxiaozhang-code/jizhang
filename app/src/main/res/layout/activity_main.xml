@@ -48,4 +48,11 @@
             android:layout_weight="1"
             android:text="导出表格" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/btn_profit"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="飞防利润核算" />
 </LinearLayout>

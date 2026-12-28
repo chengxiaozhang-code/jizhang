@@ -50,6 +50,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         rv.setAdapter(adapter);
         findViewById(R.id.btn_add).setOnClickListener(v -> showEntryDialog(null));
         findViewById(R.id.btn_export).setOnClickListener(v -> exportCsv());
+        findViewById(R.id.btn_profit).setOnClickListener(v ->
+                startActivity(new Intent(this, ProfitActivity.class)));
         reload();
     }
 
