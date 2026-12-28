@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.RadioGroup;
@@ -15,6 +16,8 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+
+import com.google.android.material.textfield.TextInputLayout;
 
 import org.json.JSONObject;
 
@@ -27,13 +30,14 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 飞防单次作业真实利润核算（最终版规则 + v2.0）
+ * 飞防单次作业真实利润核算（v3.0）
  * 单次真实利润 = 客户营收 - 当天固定成本 - 当天变动成本
- * v1.9：员工逐人姓名/国籍/月底薪/出勤，底薪=出勤者月薪合计÷30；
- * 电池固定 65升=1循环（打一桶水一循环），用水量必填；不再手填循环数。
- * v2.0：提成改为员工名册里逐人填写（元/亩）；当天提成 = 作业亩数 × 出勤员工提成之和。
- * 飞机46.58元/架/天；老挝底薪按当日锁定汇率折人民币。
- * 金额逐项保留两位小数后求和，与锁定基准示例一致（本地测试 39/39）。
+ * - 每个输入项下面都有填写提示；按收费方式动态提示“必填/不用填”。
+ * - 进入页面、改日期、点“重新从记账本带入”时，自动把记账本当天（同一天）的支出按内容关键词填入变动成本：
+ *   含“油”→油费；含“过路/高速/路费/收费站”→过路费；含“罚”→罚款；含“差旅/出差”→差旅费；其余→其他直接费用。
+ *   收入不进变动成本（营收按亩数×每亩单价 或 水量×每升单价算）。
+ * - 电池：65 升=1循环，1循环 4 元（用水量必填）。
+ * - 员工名册：底薪=出勤者月薪合计÷30；提成=亩数×每个出勤员工自己的提成（元/亩）相加。
  */
 public class ProfitActivity extends AppCompatActivity {
 
@@ -43,6 +47,7 @@ public class ProfitActivity extends AppCompatActivity {
     private Button btnDate;
     private TextView tvResult;
     private TextView tvEmpSummary;
+    private TextView tvBookSummary;
     private JSONObject lastInput;
     private JSONObject lastResult;
 
@@ -53,20 +58,30 @@ public class ProfitActivity extends AppCompatActivity {
         db = new ProfitDbHelper(this);
         tvResult = findViewById(R.id.tv_result);
         tvEmpSummary = findViewById(R.id.tv_emp_summary);
+        tvBookSummary = findViewById(R.id.tv_book_summary);
         btnDate = findViewById(R.id.btn_p_date);
         btnDate.setText("日期：" + sdf.format(cal.getTime()));
         btnDate.setOnClickListener(v -> new DatePickerDialog(this,
                 (dp, y, m, d) -> {
                     cal.set(y, m, d);
                     btnDate.setText("日期：" + sdf.format(cal.getTime()));
+                    autoFillFromBook();
                 },
                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show());
+        RadioGroup rgMode = findViewById(R.id.rg_mode);
+        rgMode.setOnCheckedChangeListener((g, id) -> updateModeHints());
+        findViewById(R.id.btn_book_reload).setOnClickListener(v -> {
+            autoFillFromBook();
+            toast("已按记账本重新带入变动成本");
+        });
         findViewById(R.id.btn_calc).setOnClickListener(v -> compute(true));
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
         findViewById(R.id.btn_history).setOnClickListener(v -> history());
         findViewById(R.id.btn_p_export).setOnClickListener(v -> exportExcel());
         findViewById(R.id.btn_emp).setOnClickListener(v ->
                 startActivity(new Intent(this, EmployeeActivity.class)));
+
+        updateModeHints();
 
         SharedPreferences sp = getSharedPreferences("profit", MODE_PRIVATE);
         String last = sp.getString("lastInput", null);
@@ -76,12 +91,100 @@ public class ProfitActivity extends AppCompatActivity {
             } catch (Exception ignored) {
             }
         }
+        // 进入页面：自动把记账本当天每一笔支出填进变动成本
+        autoFillFromBook();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         updateEmpSummary();
+    }
+
+    /** 按收费方式动态更新提示：哪个必填、哪个不用填。 */
+    private void updateModeHints() {
+        RadioGroup rg = findViewById(R.id.rg_mode);
+        boolean byMu = rg.getCheckedRadioButtonId() != R.id.rb_water;
+        TextView hMode = findViewById(R.id.tv_hint_mode);
+        TextView hPriceMu = findViewById(R.id.tv_hint_price_mu);
+        TextView hLiters = findViewById(R.id.tv_hint_liters);
+        TextView hPriceLiter = findViewById(R.id.tv_hint_price_liter);
+        if (byMu) {
+            hMode.setText("已选「按亩收费」：下面「每亩收费单价」必填；「每升收费单价」不用填（留空就行）。");
+            hPriceMu.setText("必填：一亩收客户多少钱（元/亩），例如 12。");
+            hPriceLiter.setText("不用填：现在是按亩收费，这一栏留空就行。");
+            hLiters.setText("必填：当天实际用了多少升水（打一桶算一桶）。电池按 65 升=1 循环、1 循环 4 元自动算，哪种收费方式都要填。");
+        } else {
+            hMode.setText("已选「按水量收费」：下面「每升收费单价」必填；「每亩收费单价」不用填（留空就行）。");
+            hPriceMu.setText("不用填：现在是按水量收费，这一栏留空就行。");
+            hPriceLiter.setText("必填：一升水收客户多少钱（元/升），例如 12。");
+            hLiters.setText("必填：当天实际用了多少升水（打一桶算一桶）。既用来算营收，也按 65 升=1 循环、1 循环 4 元算电池折旧。");
+        }
+    }
+
+    /**
+     * 记账本内容分类：0差旅 1油费 2过路 3罚款 4其他。
+     */
+    static int classifyBookContent(String content) {
+        String s = content == null ? "" : content;
+        if (s.contains("油")) return 1;
+        if (s.contains("过路") || s.contains("高速") || s.contains("路费") || s.contains("收费站")) return 2;
+        if (s.contains("罚")) return 3;
+        if (s.contains("差旅") || s.contains("出差")) return 0;
+        return 4;
+    }
+
+    /** 把记账本当天（当前所选日期）的每一笔支出按内容分类，自动填进变动成本 5 项。 */
+    private void autoFillFromBook() {
+        String date = sdf.format(cal.getTime());
+        DbHelper h = new DbHelper(this);
+        List<Entry> list = h.queryByDate(date);
+        h.close();
+        double travel = 0, fuel = 0, toll = 0, fine = 0, other = 0;
+        int expCnt = 0, incCnt = 0;
+        double incSum = 0;
+        for (Entry e : list) {
+            if (e.type == 1) {
+                incCnt++;
+                incSum += e.amount;
+                continue;
+            }
+            expCnt++;
+            int c = classifyBookContent(e.content);
+            if (c == 0) travel += e.amount;
+            else if (c == 1) fuel += e.amount;
+            else if (c == 2) toll += e.amount;
+            else if (c == 3) fine += e.amount;
+            else other += e.amount;
+        }
+        travel = ProfitCalc.r2(travel);
+        fuel = ProfitCalc.r2(fuel);
+        toll = ProfitCalc.r2(toll);
+        fine = ProfitCalc.r2(fine);
+        other = ProfitCalc.r2(other);
+        et(R.id.et_travel).setText(numStr(travel));
+        et(R.id.et_fuel).setText(numStr(fuel));
+        et(R.id.et_toll).setText(numStr(toll));
+        et(R.id.et_fine).setText(numStr(fine));
+        et(R.id.et_other).setText(numStr(other));
+
+        StringBuilder sb = new StringBuilder();
+        if (list.isEmpty()) {
+            sb.append("记账本 ").append(date).append(" 还没有记账：变动成本 5 项先都按 0，可以直接手填。");
+        } else {
+            double total = ProfitCalc.r2(travel + fuel + toll + fine + other);
+            sb.append("已从记账本带入 ").append(date).append(" 的支出 ").append(expCnt).append(" 笔，共 ")
+                    .append(numStr(total)).append(" 元：");
+            sb.append("差旅 ").append(numStr(travel)).append("、油费 ").append(numStr(fuel))
+                    .append("、过路 ").append(numStr(toll)).append("、罚款 ").append(numStr(fine))
+                    .append("、其他 ").append(numStr(other)).append("。\n");
+            sb.append("分类规则（按记账内容里的字自动认）：带“油”→油费；带“过路/高速/路费/收费站”→过路费；带“罚”→罚款；带“差旅/出差”→差旅费；其余→其他。自动带入后可以手改。");
+            if (incCnt > 0) {
+                sb.append("\n另有 ").append(incCnt).append(" 笔收入共 ").append(numStr(ProfitCalc.r2(incSum)))
+                        .append(" 元，不计入变动成本（营收按上面的亩数/水量单价算）。");
+            }
+        }
+        tvBookSummary.setText(sb.toString());
     }
 
     private void updateEmpSummary() {
@@ -125,9 +228,23 @@ public class ProfitActivity extends AppCompatActivity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
+    private void setFieldError(int etId, String msg) {
+        View p = (View) et(etId).getParent();
+        if (p instanceof TextInputLayout) ((TextInputLayout) p).setError(msg);
+    }
+
+    private void clearFieldErrors() {
+        int[] ids = {R.id.et_mu, R.id.et_price_mu, R.id.et_liters, R.id.et_price_liter,
+                R.id.et_rate, R.id.et_planes, R.id.et_travel, R.id.et_fuel, R.id.et_toll,
+                R.id.et_fine, R.id.et_other};
+        for (int id : ids) setFieldError(id, null);
+    }
+
     private boolean compute(boolean show) {
+        clearFieldErrors();
         double mu = num(R.id.et_mu);
         if (mu <= 0) {
+            setFieldError(R.id.et_mu, "请填当天作业亩数，例如 559");
             toast("请填写作业亩数");
             return false;
         }
@@ -136,18 +253,34 @@ public class ProfitActivity extends AppCompatActivity {
         double priceMu = num(R.id.et_price_mu);
         double liters = num(R.id.et_liters);
         double priceLiter = num(R.id.et_price_liter);
-        if (liters <= 0) {
-            toast("请填写当天用水量（电池按65升=1循环折算）");
-            return false;
+        if (byMu) {
+            if (priceMu <= 0) {
+                setFieldError(R.id.et_price_mu, "按亩收费必填：每亩收多少钱");
+                toast("请填写每亩收费单价");
+                return false;
+            }
+        } else {
+            if (priceLiter <= 0) {
+                setFieldError(R.id.et_price_liter, "按水量收费必填：每升收多少钱");
+                toast("请填写每升收费单价");
+                return false;
+            }
         }
-        double revenue = ProfitCalc.r2(byMu ? mu * priceMu : liters * priceLiter);
-        if (revenue <= 0) {
-            toast(byMu ? "请填写每亩收费单价" : "请填写每升收费单价");
+        if (liters <= 0) {
+            setFieldError(R.id.et_liters, "必填：当天用水升数（电池按65升=1循环）");
+            toast("请填写当天用水量（电池按65升=1循环）");
             return false;
         }
         double rate = num(R.id.et_rate);
         if (rate <= 0) {
+            setFieldError(R.id.et_rate, "汇率要大于0（基普/元）");
             toast("汇率要大于0（基普/元）");
+            return false;
+        }
+        double planes = num(R.id.et_planes);
+        if (planes < 0) {
+            setFieldError(R.id.et_planes, "飞机架数不能为负");
+            toast("飞机架数不能为负");
             return false;
         }
         EmployeeDbHelper edb = new EmployeeDbHelper(this);
@@ -173,7 +306,6 @@ public class ProfitActivity extends AppCompatActivity {
         for (int i = 0; i < laoArr.length; i++) laoArr[i] = laoList.get(i);
         double[] commArr = new double[commList.size()];
         for (int i = 0; i < commArr.length; i++) commArr[i] = commList.get(i);
-        double planes = num(R.id.et_planes);
         double travel = num(R.id.et_travel);
         double fuel = num(R.id.et_fuel);
         double toll = num(R.id.et_toll);
@@ -351,6 +483,7 @@ public class ProfitActivity extends AppCompatActivity {
     private void loadInput(JSONObject in) {
         applyInput(in, true);
         compute(true);
+        tvBookSummary.setText("已载入历史记录：变动成本按当时保存的数，不覆盖。点「重新从记账本带入」可恢复为当前所选日期的记账本数据。");
         toast("已载入（员工底薪按当前出勤名册汇总）");
     }
 
@@ -375,6 +508,7 @@ public class ProfitActivity extends AppCompatActivity {
         et(R.id.et_toll).setText(numStr(in.optDouble("toll", 0)));
         et(R.id.et_fine).setText(numStr(in.optDouble("fine", 0)));
         et(R.id.et_other).setText(numStr(in.optDouble("other", 0)));
+        updateModeHints();
     }
 
     private void exportExcel() {
