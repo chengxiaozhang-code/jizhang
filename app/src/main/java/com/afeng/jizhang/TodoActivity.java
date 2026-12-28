@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 每日待办事项：按日期管理，勾选完成，长按删除。v1.5 卡片式行。
+ * 每日待办事项：按日期管理，勾选完成，长按删除，一键清除已完成。
  */
 public class TodoActivity extends AppCompatActivity {
 
@@ -53,6 +53,11 @@ public class TodoActivity extends AppCompatActivity {
                 },
                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show());
         findViewById(R.id.btn_t_add).setOnClickListener(v -> addTodo());
+        findViewById(R.id.btn_t_clear).setOnClickListener(v -> {
+            int n = db.deleteDone(sdf.format(cal.getTime()));
+            reload();
+            toast(n > 0 ? "已清除 " + n + " 条已完成" : "这一天没有已完成的待办");
+        });
         reload();
     }
 

@@ -3,15 +3,20 @@ package com.afeng.jizhang;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -24,14 +29,20 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 public class MainActivity extends AppCompatActivity implements EntryAdapter.Listener {
 
@@ -43,12 +54,17 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
     private TextView tvOut;
     private TextView tvBalance;
     private Button btnTodo;
+    private Button btnMonth;
     private final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
 
+    private String keyword = "";
+    private String filterMonth = null; // null=全部
+
     private ActivityResultLauncher<String> pickPhoto;
-    private String dlgPhoto;      // 当前对话框选中的照片文件名
-    private String dlgOrigPhoto;  // 打开对话框时原有照片
-    private Button dlgPhotoBtn;
+    private ActivityResultLauncher<String> pickBackup;
+    private final List<String> dlgPhotos = new ArrayList<>();
+    private List<String> dlgOrigPhotos = new ArrayList<>();
+    private LinearLayout dlgPhotoBox;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,8 +85,26 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 startActivity(new Intent(this, ProfitActivity.class)));
         btnTodo = findViewById(R.id.btn_todo);
         btnTodo.setOnClickListener(v -> startActivity(new Intent(this, TodoActivity.class)));
+        findViewById(R.id.btn_backup).setOnClickListener(v -> backupData());
+        findViewById(R.id.btn_restore).setOnClickListener(v -> pickBackup.launch("*/*"));
+
+        EditText etSearch = findViewById(R.id.et_search);
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                keyword = s.toString().trim();
+                reload();
+            }
+        });
+        btnMonth = findViewById(R.id.btn_month);
+        btnMonth.setOnClickListener(v -> pickMonth());
+
         pickPhoto = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
             if (uri != null) onPhotoPicked(uri);
+        });
+        pickBackup = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            if (uri != null) restoreBackup(uri);
         });
         reload();
     }
@@ -78,6 +112,10 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
     @Override
     protected void onResume() {
         super.onResume();
+        updateTodoBadge();
+    }
+
+    private void updateTodoBadge() {
         TodoDbHelper tdb = new TodoDbHelper(this);
         int n = tdb.countUndone(sdf.format(new Date()));
         tdb.close();
@@ -93,6 +131,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }
+
+    // ---------- 多发票照片 ----------
 
     private void onPhotoPicked(Uri uri) {
         try {
@@ -116,18 +156,51 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             in.close();
             out.close();
-            if (dlgPhoto != null && !dlgPhoto.equals(dlgOrigPhoto)) deletePhoto(dlgPhoto);
-            dlgPhoto = f.getName();
-            updatePhotoBtn();
-            toast("发票照片已添加，保存后生效");
+            dlgPhotos.add(f.getName());
+            refreshPhotoBox();
+            toast("已添加第 " + dlgPhotos.size() + " 张，保存后生效");
         } catch (Exception ex) {
             toast("加照片失败：" + ex.getMessage());
         }
     }
 
-    private void updatePhotoBtn() {
-        if (dlgPhotoBtn != null) {
-            dlgPhotoBtn.setText(dlgPhoto == null ? "添加发票照片" : "发票照片：已添加（点我查看/更换/移除）");
+    private Bitmap thumb(File f) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        int s = 1;
+        while (o.outWidth / (s * 2) >= 128 || o.outHeight / (s * 2) >= 128) s *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = s;
+        return BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
+    }
+
+    private void refreshPhotoBox() {
+        if (dlgPhotoBox == null) return;
+        dlgPhotoBox.removeAllViews();
+        float d = getResources().getDisplayMetrics().density;
+        for (final String name : new ArrayList<>(dlgPhotos)) {
+            File f = new File(invoiceDir(), name);
+            if (!f.exists()) continue;
+            ImageView iv = new ImageView(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (64 * d), (int) (64 * d));
+            lp.setMarginEnd((int) (6 * d));
+            iv.setLayoutParams(lp);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setPadding((int) (2 * d), (int) (2 * d), (int) (2 * d), (int) (2 * d));
+            iv.setBackgroundResource(R.drawable.bg_badge);
+            iv.setImageBitmap(thumb(f));
+            iv.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("发票图片")
+                    .setPositiveButton("查看大图", (d2, w) -> viewPhoto(name))
+                    .setNegativeButton("删除这张", (d2, w) -> {
+                        dlgPhotos.remove(name);
+                        if (!dlgOrigPhotos.contains(name)) deletePhoto(name);
+                        refreshPhotoBox();
+                    })
+                    .setNeutralButton("取消", null)
+                    .show());
+            dlgPhotoBox.addView(iv);
         }
     }
 
@@ -154,21 +227,30 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         }
     }
 
-    private void cleanupTempPhoto() {
-        if (dlgPhoto != null && !dlgPhoto.equals(dlgOrigPhoto)) deletePhoto(dlgPhoto);
+    private void cleanupTempPhotos() {
+        for (String name : dlgPhotos) {
+            if (!dlgOrigPhotos.contains(name)) deletePhoto(name);
+        }
     }
+
+    // ---------- 列表 / 搜索 / 月份 ----------
 
     private void reload() {
+        List<Entry> all = db.queryAll();
         data.clear();
-        data.addAll(db.queryAll());
+        for (Entry e : all) {
+            if (filterMonth != null && !e.date.startsWith(filterMonth)) continue;
+            if (!keyword.isEmpty() && !e.content.contains(keyword)) continue;
+            data.add(e);
+        }
         adapter.notifyDataSetChanged();
-        updateSummary();
+        updateSummary(all);
     }
 
-    private void updateSummary() {
+    private void updateSummary(List<Entry> all) {
         String month = new SimpleDateFormat("yyyy-MM", Locale.CHINA).format(new Date());
         double in = 0, out = 0;
-        for (Entry e : data) {
+        for (Entry e : all) {
             if (e.date.startsWith(month)) {
                 if (e.type == 1) in += e.amount;
                 else out += e.amount;
@@ -180,6 +262,29 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         tvOut.setText(String.format(Locale.CHINA, "%.2f", out));
     }
 
+    private void pickMonth() {
+        TreeSet<String> months = new TreeSet<>();
+        for (Entry e : db.queryAll()) {
+            if (e.date.length() >= 7) months.add(e.date.substring(0, 7));
+        }
+        final List<String> opts = new ArrayList<>();
+        opts.add("全部月份");
+        List<String> desc = new ArrayList<>(months);
+        java.util.Collections.reverse(desc);
+        opts.addAll(desc);
+        new AlertDialog.Builder(this)
+                .setTitle("按月份查看")
+                .setItems(opts.toArray(new String[0]), (d, which) -> {
+                    filterMonth = which == 0 ? null : opts.get(which);
+                    btnMonth.setText(which == 0 ? "全部月份" : filterMonth);
+                    reload();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---------- 记一笔 / 修改 ----------
+
     private void showEntryDialog(final Entry old) {
         View view = getLayoutInflater().inflate(R.layout.dialog_entry, null);
         final Button btnDate = view.findViewById(R.id.btn_date);
@@ -187,26 +292,12 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         final EditText etAmount = view.findViewById(R.id.et_amount);
         final EditText etContent = view.findViewById(R.id.et_content);
 
-        dlgPhoto = old == null ? null : old.photo;
-        dlgOrigPhoto = dlgPhoto;
-        dlgPhotoBtn = view.findViewById(R.id.btn_photo);
-        updatePhotoBtn();
-        dlgPhotoBtn.setOnClickListener(v -> {
-            if (dlgPhoto == null) {
-                pickPhoto.launch("image/*");
-            } else {
-                new AlertDialog.Builder(this)
-                        .setTitle("发票照片")
-                        .setPositiveButton("查看", (d, w) -> viewPhoto(dlgPhoto))
-                        .setNeutralButton("更换", (d, w) -> pickPhoto.launch("image/*"))
-                        .setNegativeButton("移除", (d, w) -> {
-                            if (!dlgPhoto.equals(dlgOrigPhoto)) deletePhoto(dlgPhoto);
-                            dlgPhoto = null;
-                            updatePhotoBtn();
-                        })
-                        .show();
-            }
-        });
+        dlgPhotos.clear();
+        if (old != null) dlgPhotos.addAll(old.photoList());
+        dlgOrigPhotos = new ArrayList<>(dlgPhotos);
+        dlgPhotoBox = view.findViewById(R.id.ll_photos);
+        refreshPhotoBox();
+        view.findViewById(R.id.btn_photo).setOnClickListener(v -> pickPhoto.launch("image/*"));
 
         final Calendar cal = Calendar.getInstance();
         if (old != null) {
@@ -234,7 +325,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     String content = etContent.getText().toString().trim();
                     if (TextUtils.isEmpty(amountStr) || TextUtils.isEmpty(content)) {
                         toast("金额和内容都要填");
-                        cleanupTempPhoto();
+                        cleanupTempPhotos();
                         return;
                     }
                     double amount;
@@ -242,27 +333,30 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                         amount = Double.parseDouble(amountStr);
                     } catch (Exception ex) {
                         toast("金额格式不对");
-                        cleanupTempPhoto();
+                        cleanupTempPhotos();
                         return;
                     }
                     if (amount <= 0) {
                         toast("金额要大于0");
-                        cleanupTempPhoto();
+                        cleanupTempPhotos();
                         return;
                     }
                     int type = rg.getCheckedRadioButtonId() == R.id.rb_income ? 1 : 0;
                     String date = sdf.format(cal.getTime());
+                    String packed = Entry.pack(dlgPhotos);
                     if (old == null) {
-                        db.insert(date, type, amount, content, dlgPhoto);
+                        db.insert(date, type, amount, content, packed);
                     } else {
-                        db.update(old.id, date, type, amount, content, dlgPhoto);
-                        if (old.photo != null && !old.photo.equals(dlgPhoto)) deletePhoto(old.photo);
+                        db.update(old.id, date, type, amount, content, packed);
+                        for (String p : old.photoList()) {
+                            if (!dlgPhotos.contains(p)) deletePhoto(p);
+                        }
                     }
                     reload();
                 })
-                .setNegativeButton("取消", (d, w) -> cleanupTempPhoto())
+                .setNegativeButton("取消", (d, w) -> cleanupTempPhotos())
                 .show();
-        ad.setOnCancelListener(d -> cleanupTempPhoto());
+        ad.setOnCancelListener(d -> cleanupTempPhotos());
     }
 
     @Override
@@ -272,21 +366,24 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
 
     @Override
     public void onLongClick(Entry e) {
+        final List<String> ps = e.photoList();
         new AlertDialog.Builder(this)
                 .setTitle("删除这条记录？")
-                .setMessage(e.date + "  " + e.content + (e.photo != null ? "\n（发票照片会一起删除）" : ""))
+                .setMessage(e.date + "  " + e.content + (ps.isEmpty() ? "" : "\n（" + ps.size() + " 张发票照片会一起删除）"))
                 .setPositiveButton("删除", (d, w) -> {
                     db.delete(e.id);
-                    deletePhoto(e.photo);
+                    for (String p : ps) deletePhoto(p);
                     reload();
                 })
                 .setNegativeButton("取消", null)
                 .show();
     }
 
+    // ---------- 导出 Excel（多发票叠放） ----------
+
     private void exportExcel() {
         if (data.isEmpty()) {
-            toast("还没有记录，先记一笔");
+            toast("当前筛选下没有记录");
             return;
         }
         try {
@@ -307,43 +404,44 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             double in = 0, out = 0;
             int r = 1;
             for (Entry e : data) {
-                String mark = "无";
-                if (e.photo != null) {
-                    File pf = new File(invoiceDir(), e.photo);
-                    if (pf.exists()) {
-                        mark = "有";
-                        try {
-                            BitmapFactory.Options bo = new BitmapFactory.Options();
-                            bo.inJustDecodeBounds = true;
-                            BitmapFactory.decodeFile(pf.getAbsolutePath(), bo);
-                            if (bo.outWidth > 0 && bo.outHeight > 0) {
-                                int sample = 1;
-                                while (bo.outWidth / (sample * 2) >= 640 || bo.outHeight / (sample * 2) >= 640) sample *= 2;
-                                BitmapFactory.Options bo2 = new BitmapFactory.Options();
-                                bo2.inSampleSize = sample;
-                                Bitmap bm = BitmapFactory.decodeFile(pf.getAbsolutePath(), bo2);
-                                if (bm != null) {
-                                    File tmp = new File(dir, "tmp_inv_" + r + ".jpg");
-                                    FileOutputStream fo = new FileOutputStream(tmp);
-                                    bm.compress(Bitmap.CompressFormat.JPEG, 80, fo);
-                                    fo.close();
-                                    XlsxWriter.Img im = new XlsxWriter.Img();
-                                    im.row = r;
-                                    im.col = 4;
-                                    im.file = tmp;
-                                    double sc = Math.min(150.0 / bm.getWidth(), 110.0 / bm.getHeight());
-                                    im.w = Math.max(1, (int) (bm.getWidth() * sc));
-                                    im.h = Math.max(1, (int) (bm.getHeight() * sc));
-                                    imgs.add(im);
-                                    bm.recycle();
-                                }
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    } else {
-                        mark = "有(照片缺失)";
+                List<String> ps = e.photoList();
+                List<XlsxWriter.Img> rowImgs = new ArrayList<>();
+                int k = 0;
+                for (String p : ps) {
+                    File pf = new File(invoiceDir(), p);
+                    if (!pf.exists()) continue;
+                    try {
+                        BitmapFactory.Options bo = new BitmapFactory.Options();
+                        bo.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(pf.getAbsolutePath(), bo);
+                        if (bo.outWidth <= 0 || bo.outHeight <= 0) continue;
+                        int sample = 1;
+                        while (bo.outWidth / (sample * 2) >= 640 || bo.outHeight / (sample * 2) >= 640) sample *= 2;
+                        BitmapFactory.Options bo2 = new BitmapFactory.Options();
+                        bo2.inSampleSize = sample;
+                        Bitmap bm = BitmapFactory.decodeFile(pf.getAbsolutePath(), bo2);
+                        if (bm == null) continue;
+                        File tmp = new File(dir, "tmp_inv_" + r + "_" + k + ".jpg");
+                        FileOutputStream fo = new FileOutputStream(tmp);
+                        bm.compress(Bitmap.CompressFormat.JPEG, 80, fo);
+                        fo.close();
+                        XlsxWriter.Img im = new XlsxWriter.Img();
+                        im.row = r;
+                        im.col = 4;
+                        im.file = tmp;
+                        im.offY = k * 82L * 12700;
+                        double sc = Math.min(150.0 / bm.getWidth(), 110.0 / bm.getHeight());
+                        im.w = Math.max(1, (int) (bm.getWidth() * sc));
+                        im.h = Math.max(1, (int) (bm.getHeight() * sc));
+                        rowImgs.add(im);
+                        bm.recycle();
+                        k++;
+                    } catch (Exception ignored) {
                     }
                 }
+                for (XlsxWriter.Img im : rowImgs) im.rowHt = rowImgs.size() * 82;
+                imgs.addAll(rowImgs);
+                String mark = ps.isEmpty() ? "无" : ps.size() + "张";
                 rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content, mark});
                 if (e.type == 1) in += e.amount;
                 else out += e.amount;
@@ -363,9 +461,183 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             for (ResolveInfo ri : getPackageManager().queryIntentActivities(send, 0)) {
                 grantUriPermission(ri.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
-            startActivity(Intent.createChooser(send, "导出记账Excel（含发票照片，可存到文档/WPS/微信）"));
+            startActivity(Intent.createChooser(send, "导出记账Excel（含全部发票照片）"));
         } catch (Exception ex) {
             toast("导出失败：" + ex.getMessage());
+        }
+    }
+
+    // ---------- 备份 / 恢复 ----------
+
+    private static void zipFile(ZipOutputStream z, String entry, File f) throws Exception {
+        if (!f.exists()) return;
+        z.putNextEntry(new ZipEntry(entry));
+        FileInputStream in = new FileInputStream(f);
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) z.write(buf, 0, n);
+        in.close();
+        z.closeEntry();
+    }
+
+    private static void copyStream(InputStream in, OutputStream out) throws Exception {
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+    }
+
+    private static void deleteDir(File d) {
+        if (d == null || !d.exists()) return;
+        File[] fs = d.listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                if (f.isDirectory()) deleteDir(f);
+                else //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        d.delete();
+    }
+
+    private void backupData() {
+        try {
+            File dir = new File(getCacheDir(), "export");
+            if (!dir.exists()) dir.mkdirs();
+            String name = "记账本备份_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".zip";
+            File file = new File(dir, name);
+            db.close();
+            new ProfitDbHelper(this).close();
+            new TodoDbHelper(this).close();
+            ZipOutputStream z = new ZipOutputStream(new FileOutputStream(file));
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db"}) {
+                for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
+                    zipFile(z, base + suf, getDatabasePath(base + suf));
+                }
+            }
+            File[] inv = invoiceDir().listFiles();
+            if (inv != null) {
+                for (File f : inv) {
+                    if (f.isFile()) zipFile(z, "invoices/" + f.getName(), f);
+                }
+            }
+            zipFile(z, "manifest.json", null);
+            z.putNextEntry(new ZipEntry("manifest.json"));
+            z.write(("{\"app\":\"jizhang\",\"version\":7,\"time\":\"" + sdf.format(new Date()) + "\"}").getBytes("UTF-8"));
+            z.closeEntry();
+            z.close();
+            db = new DbHelper(this);
+            reload();
+
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("application/zip");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, name);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            for (ResolveInfo ri : getPackageManager().queryIntentActivities(send, 0)) {
+                grantUriPermission(ri.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            startActivity(Intent.createChooser(send, "备份包（存到网盘/微信/电脑，换机可恢复）"));
+        } catch (Exception ex) {
+            db = new DbHelper(this);
+            toast("备份失败：" + ex.getMessage());
+        }
+    }
+
+    private void restoreBackup(Uri uri) {
+        File tmp = new File(getCacheDir(), "restore_tmp");
+        try {
+            deleteDir(tmp);
+            tmp.mkdirs();
+            InputStream src = getContentResolver().openInputStream(uri);
+            if (src == null) {
+                toast("读不到文件");
+                return;
+            }
+            ZipInputStream zin = new ZipInputStream(src);
+            ZipEntry e;
+            boolean hasMain = false;
+            while ((e = zin.getNextEntry()) != null) {
+                String n = e.getName();
+                if (n.contains("..") || n.startsWith("/")) continue;
+                File out;
+                if (n.matches("(jizhang|profit|todo)\\.db(-wal|-shm|-journal)?")) {
+                    out = new File(tmp, n);
+                } else if (n.startsWith("invoices/") && n.indexOf('/', 9) < 0 && n.length() > 9) {
+                    out = new File(tmp, n);
+                } else {
+                    continue;
+                }
+                //noinspection ResultOfMethodCallIgnored
+                out.getParentFile().mkdirs();
+                FileOutputStream fo = new FileOutputStream(out);
+                copyStream(zin, fo);
+                fo.close();
+                if (n.equals("jizhang.db")) hasMain = true;
+            }
+            zin.close();
+            if (!hasMain) {
+                deleteDir(tmp);
+                toast("不是记账本备份包（缺少账目数据库）");
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("恢复备份？")
+                    .setMessage("将用备份包覆盖当前全部账目、核算、待办和发票照片。当前数据会被替换，确认继续？")
+                    .setPositiveButton("覆盖恢复", (d, w) -> doRestore(tmp))
+                    .setNegativeButton("取消", (d, w) -> deleteDir(tmp))
+                    .show();
+        } catch (Exception ex) {
+            deleteDir(tmp);
+            toast("恢复失败：" + ex.getMessage());
+        }
+    }
+
+    private void doRestore(File tmp) {
+        try {
+            db.close();
+            new ProfitDbHelper(this).close();
+            new TodoDbHelper(this).close();
+            for (String base : new String[]{"jizhang.db", "profit.db", "todo.db"}) {
+                for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) {
+                    File cur = getDatabasePath(base + suf);
+                    //noinspection ResultOfMethodCallIgnored
+                    cur.delete();
+                    File src = new File(tmp, base + suf);
+                    if (src.exists()) {
+                        FileInputStream in = new FileInputStream(src);
+                        FileOutputStream out = new FileOutputStream(cur);
+                        copyStream(in, out);
+                        in.close();
+                        out.close();
+                    }
+                }
+            }
+            File invSrc = new File(tmp, "invoices");
+            File[] fs = invSrc.listFiles();
+            if (fs != null) {
+                for (File f : fs) {
+                    if (!f.isFile()) continue;
+                    FileInputStream in = new FileInputStream(f);
+                    FileOutputStream out = new FileOutputStream(new File(invoiceDir(), f.getName()));
+                    copyStream(in, out);
+                    in.close();
+                    out.close();
+                }
+            }
+            deleteDir(tmp);
+            db = new DbHelper(this);
+            keyword = "";
+            filterMonth = null;
+            btnMonth.setText("全部月份");
+            ((EditText) findViewById(R.id.et_search)).setText("");
+            reload();
+            updateTodoBadge();
+            toast("恢复完成");
+        } catch (Exception ex) {
+            db = new DbHelper(this);
+            toast("恢复失败：" + ex.getMessage());
         }
     }
 }
