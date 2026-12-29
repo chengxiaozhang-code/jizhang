@@ -116,6 +116,16 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             if (uri != null) importExcel(uri);
         });
         reload();
+        try {
+            // Firebase 使用统计：记录一次首页打开（不收集账目内容）
+            com.google.firebase.analytics.FirebaseAnalytics fa =
+                    com.google.firebase.analytics.FirebaseAnalytics.getInstance(this);
+            Bundle fb = new Bundle();
+            fb.putString("app_version", "3.7");
+            fa.logEvent("app_open", fb);
+            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.7");
+        } catch (Exception ignored) {
+        }
         checkUpdate();
     }
 

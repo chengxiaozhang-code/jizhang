@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "733373473065",
+    "project_id": "jizhang-monitor",
+    "storage_bucket": "jizhang-monitor.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:733373473065:android:aa4c8f50a91ac649919738",
+        "android_client_info": {
+          "package_name": "com.afeng.jizhang"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDr0vL8S1-zC3Neuh_7i5ySUjM4KKBfj-I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
