@@ -493,7 +493,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         }
         String curLabel = "当前筛选结果（" + data.size() + " 条）";
         String allLabel = "全部记录（" + all.size() + " 条）";
-        String[] items = {curLabel, allLabel, "按月份选择导出…", "按日期范围选择导出…"};
+        String[] items = {curLabel, allLabel, "逐条勾选记录导出…", "按月份选择导出…", "按日期范围选择导出…"};
         new AlertDialog.Builder(this)
                 .setTitle("选择导出范围")
                 .setItems(items, (d, w) -> {
@@ -506,6 +506,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     } else if (w == 1) {
                         exportExcel(all, "全部记录");
                     } else if (w == 2) {
+                        pickExportItems(all);
+                    } else if (w == 3) {
                         pickExportMonth(all);
                     } else {
                         pickExportRange(all);
@@ -513,6 +515,47 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    /** 逐条勾选要导出的记录（可多选，常用项可直接全选/清空）。 */
+    private void pickExportItems(final List<Entry> all) {
+        final String[] labels = new String[all.size()];
+        final boolean[] checked = new boolean[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            Entry e = all.get(i);
+            String money = String.format(Locale.CHINA, "%.2f", e.amount);
+            String unit = e.cur == 1 ? "基普" : "元";
+            String photo = e.photoList().isEmpty() ? "" : " · 发票" + e.photoList().size() + "张";
+            labels[i] = e.date + " · " + (e.type == 1 ? "收入" : "支出") + " " + money + unit
+                    + " · " + (e.content == null ? "" : e.content) + photo;
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle("勾选要导出的记录（共 " + all.size() + " 条）");
+        b.setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked);
+        b.setPositiveButton("导出所选", (d, w) -> {
+            List<Entry> sel = new ArrayList<>();
+            for (int i = 0; i < all.size(); i++) if (checked[i]) sel.add(all.get(i));
+            if (sel.isEmpty()) {
+                toast("一条都没勾选，先勾上要导出的记录");
+                return;
+            }
+            exportExcel(sel, "勾选 " + sel.size() + " 条");
+        });
+        b.setNeutralButton("全选", null);
+        b.setNegativeButton("取消", null);
+        final AlertDialog dlg = b.create();
+        dlg.show();
+        // 全选做个开关：全选/清空，点完不关弹窗
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            boolean allChecked = true;
+            for (boolean c : checked) if (!c) { allChecked = false; break; }
+            boolean target = !allChecked;
+            for (int i = 0; i < checked.length; i++) {
+                checked[i] = target;
+                dlg.getListView().setItemChecked(i, target);
+            }
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setText(target ? "清空" : "全选");
+        });
     }
 
     private void pickExportMonth(final List<Entry> all) {
