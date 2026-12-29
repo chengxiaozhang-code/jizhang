@@ -83,7 +83,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         adapter = new EntryAdapter(data, this);
         rv.setAdapter(adapter);
         findViewById(R.id.btn_add).setOnClickListener(v -> showEntryDialog(null));
-        findViewById(R.id.btn_export).setOnClickListener(v -> exportExcel());
+        findViewById(R.id.btn_export).setOnClickListener(v -> showExportMenu());
         findViewById(R.id.btn_profit).setOnClickListener(v ->
                 startActivity(new Intent(this, ProfitActivity.class)));
         btnTodo = findViewById(R.id.btn_todo);
@@ -418,11 +418,117 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 .show();
     }
 
-    // ---------- 导出 Excel ----------
+    // ---------- 导出 Excel（可选范围：当前筛选 / 全部 / 指定月份 / 日期区间） ----------
 
-    private void exportExcel() {
-        if (data.isEmpty()) {
-            toast("当前筛选下没有记录");
+    /** 点「导出表格」后先选导出范围。 */
+    private void showExportMenu() {
+        final List<Entry> all = db.queryAll();
+        if (all.isEmpty()) {
+            toast("还没有任何记录，先记一笔吧");
+            return;
+        }
+        String curLabel = "当前筛选结果（" + data.size() + " 条）";
+        String allLabel = "全部记录（" + all.size() + " 条）";
+        String[] items = {curLabel, allLabel, "按月份选择导出…", "按日期范围选择导出…"};
+        new AlertDialog.Builder(this)
+                .setTitle("选择导出范围")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) {
+                        if (data.isEmpty()) {
+                            toast("当前筛选下没有记录");
+                            return;
+                        }
+                        exportExcel(new ArrayList<>(data), "当前筛选结果");
+                    } else if (w == 1) {
+                        exportExcel(all, "全部记录");
+                    } else if (w == 2) {
+                        pickExportMonth(all);
+                    } else {
+                        pickExportRange(all);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void pickExportMonth(final List<Entry> all) {
+        final TreeSet<String> months = new TreeSet<>();
+        for (Entry e : all) {
+            if (e.date != null && e.date.length() >= 7) months.add(e.date.substring(0, 7));
+        }
+        if (months.isEmpty()) {
+            toast("没有可选的月份");
+            return;
+        }
+        final List<String> desc = new ArrayList<>(months);
+        Collections.reverse(desc);
+        String[] opts = new String[desc.size()];
+        for (int i = 0; i < desc.size(); i++) {
+            String m = desc.get(i);
+            int cnt = 0;
+            for (Entry e : all) if (e.date != null && e.date.startsWith(m)) cnt++;
+            opts[i] = m + "（" + cnt + " 条）";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择要导出的月份")
+                .setItems(opts, (d, which) -> {
+                    String m = desc.get(which);
+                    List<Entry> list = new ArrayList<>();
+                    for (Entry e : all) if (e.date != null && e.date.startsWith(m)) list.add(e);
+                    if (list.isEmpty()) {
+                        toast("这个月没有记录");
+                        return;
+                    }
+                    exportExcel(list, m);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void pickExportRange(final List<Entry> all) {
+        final Calendar c1 = Calendar.getInstance();
+        // 默认起始日：最早一条记录那天；默认结束日：今天
+        String minDate = null;
+        for (Entry e : all) {
+            if (e.date != null && e.date.length() >= 10 && (minDate == null || e.date.compareTo(minDate) < 0)) minDate = e.date;
+        }
+        if (minDate != null) {
+            try {
+                c1.setTime(new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).parse(minDate));
+            } catch (Exception ignored) {
+            }
+        }
+        new DatePickerDialog(this, (view, y1, m1, d1) -> {
+            final Calendar c2 = Calendar.getInstance();
+            final String startRaw = String.format(Locale.CHINA, "%04d-%02d-%02d", y1, m1 + 1, d1);
+            new DatePickerDialog(this, (view2, y2, m2, d2) -> {
+                String end = String.format(Locale.CHINA, "%04d-%02d-%02d", y2, m2 + 1, d2);
+                String s1 = startRaw;
+                String e1 = end;
+                if (e1.compareTo(s1) < 0) {
+                    // 起止填反了自动对调
+                    String t = s1;
+                    s1 = e1;
+                    e1 = t;
+                }
+                List<Entry> list = new ArrayList<>();
+                for (Entry e : all) {
+                    if (e.date != null && e.date.length() >= 10 && e.date.compareTo(s1) >= 0 && e.date.compareTo(e1) <= 0) {
+                        list.add(e);
+                    }
+                }
+                if (list.isEmpty()) {
+                    toast("这段时间没有记录");
+                    return;
+                }
+                exportExcel(list, s1 + " 至 " + e1);
+            }, c2.get(Calendar.YEAR), c2.get(Calendar.MONTH), c2.get(Calendar.DAY_OF_MONTH)).show();
+        }, c1.get(Calendar.YEAR), c1.get(Calendar.MONTH), c1.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private void exportExcel(List<Entry> list, String scopeLabel) {
+        if (list == null || list.isEmpty()) {
+            toast("没有可导出的记录");
             return;
         }
         try {
@@ -443,7 +549,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             double rate = rateLak();
             double in = 0, out = 0;
             int r = 1;
-            for (Entry e : data) {
+            for (Entry e : list) {
                 List<String> ps = e.photoList();
                 List<XlsxWriter.Img> rowImgs = new ArrayList<>();
                 int k = 0;
@@ -502,7 +608,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             for (ResolveInfo ri : getPackageManager().queryIntentActivities(send, 0)) {
                 grantUriPermission(ri.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
-            startActivity(Intent.createChooser(send, "导出记账Excel（含全部发票照片）"));
+            startActivity(Intent.createChooser(send, "导出记账Excel（" + scopeLabel + "，含发票照片）"));
         } catch (Exception ex) {
             toast("导出失败：" + ex.getMessage());
         }
