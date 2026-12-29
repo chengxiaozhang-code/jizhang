@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.location.Location;
@@ -22,6 +23,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.speech.RecognizerIntent;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Spannable;
@@ -34,6 +36,10 @@ import android.text.style.ImageSpan;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.MimeTypeMap;
 import android.widget.Button;
 import android.widget.EditText;
@@ -95,6 +101,31 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     private final SimpleDateFormat hms = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
     private String camName;
     private String tags = "";
+    private int pinned = 0;
+
+    // v3.8 微信式三态界面：初始空白 / 点击正文出工具栏 / 点加号展开添加菜单
+    private View noteFormatBar;
+    private View noteAddPanel;
+    private View btnUndo;
+    private View btnRedo;
+    private final ArrayList<String> history = new ArrayList<>();
+    private int historyIndex = -1;
+    private final Runnable historyPushTask = () -> pushHistoryNow();
+
+    // 语音输入（调用系统语音识别界面，结果插入正文）
+    private final ActivityResultLauncher<Intent> voiceInputLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+                if (res.getResultCode() == RESULT_OK && res.getData() != null) {
+                    ArrayList<String> list = res.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                    if (list != null && !list.isEmpty()) {
+                        String text = list.get(0);
+                        if (text != null && !text.trim().isEmpty()) {
+                            insertTextAtCursor(text.trim());
+                            toast("已插入语音文字");
+                        }
+                    }
+                }
+            });
 
     // 权限
     private Runnable pendingPerm;
@@ -184,11 +215,17 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         setContentView(R.layout.activity_note_edit);
         db = new NoteDbHelper(this);
         id = getIntent().getLongExtra("id", -1);
         etBody = findViewById(R.id.et_note_body);
         tvState = findViewById(R.id.tv_note_state);
+        noteFormatBar = findViewById(R.id.note_format_bar);
+        noteAddPanel = findViewById(R.id.note_add_panel);
+        btnUndo = findViewById(R.id.btn_note_undo);
+        btnRedo = findViewById(R.id.btn_note_redo);
         etBody.setCallback(this);
         etBody.setLineSpacing(0, 1.15f);
 
@@ -199,41 +236,370 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                 if (loading) return;
                 dirty = true;
                 tvState.setText("正在编辑…");
+                scheduleHistoryPush();
             }
         });
 
+        // 初始状态：只有顶栏和空白正文，不显示工具栏/添加菜单/键盘
+        final View root = findViewById(R.id.note_root);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+        etBody.clearFocus();
+        showInitialState();
+
+        // 点击正文：显示格式工具栏（同时系统会弹出键盘）；已展开添加菜单时先收起
+        etBody.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+                if (noteAddPanel != null && noteAddPanel.getVisibility() == View.VISIBLE) hideAddPanel();
+                showFormatBar();
+                if (!etBody.hasFocus()) {
+                    etBody.requestFocus();
+                    etBody.postDelayed(this::showKeyboard, 80);
+                }
+            }
+            return false;
+        });
+        etBody.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) showFormatBar();
+        });
+
         findViewById(R.id.btn_note_back).setOnClickListener(v -> exit());
-        findViewById(R.id.btn_note_done).setOnClickListener(v -> exit());
-        findViewById(R.id.btn_note_tag).setOnClickListener(v -> editTags());
-        findViewById(R.id.tb_b).setOnClickListener(v -> toggleStyle(Typeface.BOLD));
-        findViewById(R.id.tb_i).setOnClickListener(v -> toggleStyle(Typeface.ITALIC));
-        findViewById(R.id.tb_u).setOnClickListener(v -> toggleSimpleSpan(true));
-        findViewById(R.id.tb_s).setOnClickListener(v -> toggleSimpleSpan(false));
-        findViewById(R.id.tb_color).setOnClickListener(v -> pickTextColor());
-        findViewById(R.id.tb_bg).setOnClickListener(v -> pickBgColor());
-        findViewById(R.id.tb_ul).setOnClickListener(v -> toggleListPrefix("ul"));
-        findViewById(R.id.tb_ol).setOnClickListener(v -> toggleListPrefix("ol"));
-        findViewById(R.id.tb_todo).setOnClickListener(v -> toggleListPrefix("todo"));
-        findViewById(R.id.tb_hr).setOnClickListener(v -> insertDivider());
-        findViewById(R.id.tb_img).setOnClickListener(v -> pickImages.launch("image/*"));
-        findViewById(R.id.tb_cam).setOnClickListener(v -> takeCamera());
-        findViewById(R.id.tb_audio).setOnClickListener(v -> onAudioClick());
-        findViewById(R.id.tb_file).setOnClickListener(v -> pickFile.launch("*/*"));
-        findViewById(R.id.tb_loc).setOnClickListener(v -> onLocClick());
-        findViewById(R.id.tb_link).setOnClickListener(v -> showLinkDialog());
+        btnUndo.setOnClickListener(v -> undo());
+        btnRedo.setOnClickListener(v -> redo());
+        findViewById(R.id.btn_note_more).setOnClickListener(v -> showMoreMenu());
+
+        // 底部格式工具栏
+        findViewById(R.id.tb_b).setOnClickListener(v -> {
+            toggleStyle(Typeface.BOLD);
+            pushHistoryNow();
+        });
+        findViewById(R.id.tb_format).setOnClickListener(v -> showFormatMenu());
+        findViewById(R.id.tb_ol).setOnClickListener(v -> {
+            toggleListPrefix("ol");
+            pushHistoryNow();
+        });
+        findViewById(R.id.tb_ul).setOnClickListener(v -> {
+            toggleListPrefix("ul");
+            pushHistoryNow();
+        });
+        findViewById(R.id.tb_todo).setOnClickListener(v -> {
+            toggleListPrefix("todo");
+            pushHistoryNow();
+        });
+        findViewById(R.id.tb_hr).setOnClickListener(v -> {
+            insertDivider();
+            pushHistoryNow();
+        });
+        findViewById(R.id.tb_time).setOnClickListener(v -> insertTimeAtCursor());
+        findViewById(R.id.tb_plus).setOnClickListener(v -> toggleAddPanel());
+
+        // 添加菜单六个功能
+        findViewById(R.id.ap_photo).setOnClickListener(v -> {
+            hideAddPanel();
+            pickImages.launch("image/*");
+        });
+        findViewById(R.id.ap_camera).setOnClickListener(v -> {
+            hideAddPanel();
+            takeCamera();
+        });
+        findViewById(R.id.ap_location).setOnClickListener(v -> {
+            hideAddPanel();
+            onLocClick();
+        });
+        findViewById(R.id.ap_voice).setOnClickListener(v -> {
+            hideAddPanel();
+            startVoiceInput();
+        });
+        findViewById(R.id.ap_file).setOnClickListener(v -> {
+            hideAddPanel();
+            pickFile.launch("*/*");
+        });
+        findViewById(R.id.ap_audio).setOnClickListener(v -> {
+            hideAddPanel();
+            onAudioClick();
+        });
 
         if (id >= 0) {
             NoteDbHelper.Note n = db.get(id);
             if (n != null) {
                 tags = n.tags == null ? "" : n.tags;
+                pinned = n.pinned;
                 loadContent(n.content);
             }
         } else {
-            etBody.requestFocus();
+            etBody.setSelection(0);
         }
         dirty = false;
         tvState.setText("自动保存已开启");
+        showInitialState();
+        root.requestFocus();
+        etBody.clearFocus();
+        hideKeyboard();
+        history.clear();
+        historyIndex = -1;
+        pushHistoryNow();
+        updateUndoRedo();
         handler.postDelayed(autoSave, 3000);
+    }
+
+    // ---------- v3.8 微信式三态界面与撤销/重做 ----------
+
+    private void showInitialState() {
+        if (noteFormatBar != null) noteFormatBar.setVisibility(View.GONE);
+        if (noteAddPanel != null) noteAddPanel.setVisibility(View.GONE);
+    }
+
+    private void showFormatBar() {
+        if (noteFormatBar != null && noteFormatBar.getVisibility() != View.VISIBLE) {
+            noteFormatBar.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideFormatBar() {
+        if (noteFormatBar != null) noteFormatBar.setVisibility(View.GONE);
+    }
+
+    private void toggleAddPanel() {
+        if (noteAddPanel == null) return;
+        if (noteAddPanel.getVisibility() == View.VISIBLE) {
+            hideAddPanel();
+        } else {
+            showFormatBar();
+            noteAddPanel.setVisibility(View.VISIBLE);
+            etBody.requestFocus();
+            showKeyboard();
+            // 展开后保证光标位置可见，不被工具栏/面板遮住
+            etBody.postDelayed(this::ensureCursorVisible, 120);
+        }
+    }
+
+    private void hideAddPanel() {
+        if (noteAddPanel != null) noteAddPanel.setVisibility(View.GONE);
+    }
+
+    private void ensureCursorVisible() {
+        try {
+            Editable ed = etBody.getText();
+            if (ed == null) return;
+            int sel = Math.max(0, Math.min(etBody.getSelectionEnd(), ed.length()));
+            if (etBody.getLayout() != null) {
+                int line = etBody.getLayout().getLineForOffset(sel);
+                int top = etBody.getLayout().getLineTop(line);
+                int bottom = etBody.getLayout().getLineBottom(line);
+                Rect r = new Rect(0, top, etBody.getWidth(), bottom);
+                etBody.requestRectangleOnScreen(r, true);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void showKeyboard() {
+        try {
+            etBody.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(etBody, InputMethodManager.SHOW_IMPLICIT);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void hideKeyboard() {
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(etBody.getWindowToken(), 0);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void insertTimeAtCursor() {
+        Editable ed = etBody.getText();
+        if (ed == null) return;
+        int pos = Math.max(0, Math.min(etBody.getSelectionStart(), ed.length()));
+        String time = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
+        String prefix = (pos > 0 && ed.charAt(pos - 1) != '\n') ? "\n" : "";
+        ed.insert(pos, prefix + time);
+        etBody.setSelection(pos + prefix.length() + time.length());
+        dirty = true;
+        tvState.setText("正在编辑…");
+        pushHistoryNow();
+    }
+
+    private void insertTextAtCursor(String text) {
+        if (text == null || text.isEmpty()) return;
+        Editable ed = etBody.getText();
+        if (ed == null) return;
+        int pos = Math.max(0, Math.min(etBody.getSelectionStart(), ed.length()));
+        if (pos > ed.length()) pos = ed.length();
+        ed.insert(pos, text);
+        etBody.setSelection(Math.min(pos + text.length(), ed.length()));
+        dirty = true;
+        tvState.setText("正在编辑…");
+        pushHistoryNow();
+    }
+
+    private void startVoiceInput() {
+        try {
+            Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            it.putExtra(RecognizerIntent.EXTRA_PROMPT, "请说话，识别后插入正文");
+            voiceInputLauncher.launch(it);
+        } catch (Exception e) {
+            toast("手机没有语音识别服务，可以改用「录音」");
+        }
+    }
+
+    private void scheduleHistoryPush() {
+        handler.removeCallbacks(historyPushTask);
+        handler.postDelayed(historyPushTask, 600);
+    }
+
+    private void pushHistoryNow() {
+        if (loading) return;
+        try {
+            String cur = buildContent();
+            if (historyIndex >= 0 && historyIndex < history.size() && cur.equals(history.get(historyIndex))) {
+                updateUndoRedo();
+                return;
+            }
+            while (history.size() > historyIndex + 1) history.remove(history.size() - 1);
+            history.add(cur);
+            if (history.size() > 60) history.remove(0);
+            historyIndex = history.size() - 1;
+            updateUndoRedo();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void undo() {
+        handler.removeCallbacks(historyPushTask);
+        if (historyIndex <= 0) {
+            toast("没有可撤销的操作了");
+            return;
+        }
+        historyIndex--;
+        applyHistory();
+        toast("已撤销");
+    }
+
+    private void redo() {
+        handler.removeCallbacks(historyPushTask);
+        if (historyIndex >= history.size() - 1) {
+            toast("没有可重做的操作了");
+            return;
+        }
+        historyIndex++;
+        applyHistory();
+        toast("已重做");
+    }
+
+    private void applyHistory() {
+        if (historyIndex < 0 || historyIndex >= history.size()) return;
+        String snapshot = history.get(historyIndex);
+        loading = true;
+        try {
+            String t = snapshot == null ? "" : snapshot.trim();
+            if (t.startsWith("{")) loadV2(new JSONObject(t));
+            else if (t.startsWith("[")) loadV1(new JSONArray(t));
+            else etBody.setText(t);
+        } catch (Exception ignored) {
+        }
+        loading = false;
+        dirty = true;
+        etBody.setSelection(etBody.getText() == null ? 0 : etBody.getText().length());
+        tvState.setText("正在编辑…");
+        updateUndoRedo();
+    }
+
+    private void updateUndoRedo() {
+        boolean canUndo = historyIndex > 0;
+        boolean canRedo = historyIndex >= 0 && historyIndex < history.size() - 1;
+        if (btnUndo != null) {
+            btnUndo.setEnabled(canUndo);
+            btnUndo.setAlpha(canUndo ? 1f : 0.3f);
+        }
+        if (btnRedo != null) {
+            btnRedo.setEnabled(canRedo);
+            btnRedo.setAlpha(canRedo ? 1f : 0.3f);
+        }
+    }
+
+    private void showFormatMenu() {
+        String[] items = {"斜体", "下划线", "删除线", "文字颜色", "背景高亮", "插入链接"};
+        new AlertDialog.Builder(this)
+                .setTitle("文字格式")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) toggleStyle(Typeface.ITALIC);
+                    else if (which == 1) toggleSimpleSpan(true);
+                    else if (which == 2) toggleSimpleSpan(false);
+                    else if (which == 3) pickTextColor();
+                    else if (which == 4) pickBgColor();
+                    else showLinkDialog();
+                    handler.postDelayed(this::pushHistoryNow, 300);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showMoreMenu() {
+        String pinLabel = pinned == 1 ? "取消置顶" : "置顶";
+        String[] items = {"标签", pinLabel, "复制全文", "删除这篇笔记"};
+        new AlertDialog.Builder(this)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        editTags();
+                    } else if (which == 1) {
+                        if (id < 0) {
+                            if (isEmptyDoc()) {
+                                toast("先写点内容再置顶");
+                                return;
+                            }
+                            if (!saveInternal(false)) return;
+                        }
+                        pinned = pinned == 1 ? 0 : 1;
+                        db.setPinned(id, pinned);
+                        toast(pinned == 1 ? "已置顶" : "已取消置顶");
+                    } else if (which == 2) {
+                        CharSequence cs = etBody.getText();
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("note", cs == null ? "" : cs.toString()));
+                        toast("已复制全文");
+                    } else {
+                        confirmDeleteNote();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void confirmDeleteNote() {
+        new AlertDialog.Builder(this)
+                .setTitle("删除这篇笔记？")
+                .setMessage("删除后无法恢复。")
+                .setPositiveButton("删除", (d, w) -> {
+                    try {
+                        Editable ed = etBody.getText();
+                        if (ed != null) {
+                            for (ImageSpan is : ed.getSpans(0, ed.length(), ImageSpan.class)) {
+                                String name = is.getSource();
+                                if (name != null && !name.isEmpty()) //noinspection ResultOfMethodCallIgnored
+                                    new File(noteDir(), name).delete();
+                            }
+                            for (NoteRichEdit.ItemSpan it : ed.getSpans(0, ed.length(), NoteRichEdit.ItemSpan.class)) {
+                                if ("audio".equals(it.kind) || "file".equals(it.kind)) {
+                                    if (it.value != null && !it.value.isEmpty()) //noinspection ResultOfMethodCallIgnored
+                                        new File(filesDirNote(), it.value).delete();
+                                }
+                            }
+                        }
+                        if (id >= 0) db.delete(id);
+                    } catch (Exception ignored) {
+                    }
+                    closing = true;
+                    toast("笔记已删除");
+                    finish();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     // ---------- 基础 ----------
@@ -524,6 +890,10 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
 
     @Override
     public void onBackPressed() {
+        if (noteAddPanel != null && noteAddPanel.getVisibility() == View.VISIBLE) {
+            hideAddPanel();
+            return;
+        }
         exit();
     }
 
