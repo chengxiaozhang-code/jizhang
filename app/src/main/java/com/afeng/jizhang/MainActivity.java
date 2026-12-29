@@ -116,6 +116,70 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             if (uri != null) importExcel(uri);
         });
         reload();
+        checkUpdate();
+    }
+
+    // ---------- 检查更新（打开首页时后台查一次，有新版才弹提示；失败静默，不影响记账） ----------
+
+    private void checkUpdate() {
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                java.net.URL url = new java.net.URL("https://raw.githubusercontent.com/chengxiaozhang-code/jizhang/main/app/build.gradle");
+                conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setRequestProperty("User-Agent", "jizhang-android");
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                if (conn.getResponseCode() != 200) return;
+                InputStream in = conn.getInputStream();
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                in.close();
+                String text = bos.toString("UTF-8");
+                java.util.regex.Matcher mc = java.util.regex.Pattern.compile("versionCode\\s+(\\d+)").matcher(text);
+                java.util.regex.Matcher mn = java.util.regex.Pattern.compile("versionName\\s+\"([^\"]+)\"").matcher(text);
+                if (!mc.find() || !mn.find()) return;
+                final int remoteCode = Integer.parseInt(mc.group(1));
+                final String remoteName = mn.group(1);
+                int curCode;
+                String curName;
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                    curCode = (int) pi.getLongVersionCode();
+                    curName = pi.versionName;
+                } else {
+                    android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                    //noinspection deprecation
+                    curCode = pi.versionCode;
+                    curName = pi.versionName;
+                }
+                if (remoteCode <= curCode) return;
+                final String cur = curName;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("发现新版本 v" + remoteName)
+                            .setMessage("当前版本 v" + cur + "，最新版本 v" + remoteName + "。\n\n是否去下载更新？")
+                            .setPositiveButton("去下载", (d, w) -> {
+                                try {
+                                    startActivity(new Intent(Intent.ACTION_VIEW,
+                                            Uri.parse("https://github.com/chengxiaozhang-code/jizhang/releases/latest")));
+                                } catch (Exception ex) {
+                                    toast("打不开浏览器，请手动访问下载页");
+                                }
+                            })
+                            .setNegativeButton("以后再说", null)
+                            .show();
+                });
+            } catch (Exception ignored) {
+                // 没网、被墙、超时等都静默，不打扰记账
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "update-check").start();
     }
 
     @Override
