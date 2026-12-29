@@ -167,7 +167,7 @@ public class NoteRichEdit extends AppCompatEditText {
                         else if (fItem != null) callback.onItemLongPress(fItem);
                     }
                 };
-                lpHandler.postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                lpHandler.postDelayed(longPressRunnable, 2000);
                 return true;
             }
         }

@@ -1777,8 +1777,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         final String name = span.getSource();
         if (name == null || name.isEmpty()) return;
         final boolean isBig = !(span instanceof NoteImageSpan) || ((NoteImageSpan) span).big;
-        String sizeLabel = isBig ? "小图模式" : "大图模式";
-        String[] items = {"剪切", "复制", sizeLabel, "删除"};
+        String[] items = {"剪切", "复制", "小图模式", "大图模式", "删除"};
         new AlertDialog.Builder(this)
                 .setTitle("图片")
                 .setItems(items, (d, w) -> {
@@ -1795,7 +1794,9 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                         clipLabel = name;
                         toast("已复制图片，可在右上角「⋮」→「粘贴」");
                     } else if (w == 2) {
-                        toggleImageSize(spanStart, !isBig);
+                        toggleImageSize(spanStart, false);
+                    } else if (w == 3) {
+                        toggleImageSize(spanStart, true);
                     } else {
                         deleteImage(spanStart);
                         pushHistoryNow();
