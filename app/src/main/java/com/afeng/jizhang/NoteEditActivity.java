@@ -36,6 +36,9 @@ import android.text.style.ImageSpan;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -102,6 +105,11 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     private String camName;
     private String tags = "";
     private int pinned = 0;
+
+    // 内部剪贴板（图片/文件附件），配合长按剪切、复制与更多菜单里的粘贴
+    private String clipKind = null; // "image" / "file"
+    private String clipValue = null;
+    private String clipLabel = null;
 
     // v3.8 微信式三态界面：初始空白 / 点击正文出工具栏 / 点加号展开添加菜单
     private View noteFormatBar;
@@ -261,6 +269,34 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         });
         etBody.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) showFormatBar();
+        });
+
+        // 文字选中后菜单里补一个「全选」
+        etBody.setCustomSelectionActionModeCallback(new ActionMode.Callback2() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                menu.add(0, 1001, 0, "全选");
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                return false;
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (item.getItemId() == 1001) {
+                    etBody.selectAll();
+                    mode.finish();
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+            }
         });
 
         findViewById(R.id.btn_note_back).setOnClickListener(v -> exit());
@@ -542,12 +578,18 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
 
     private void showMoreMenu() {
         String pinLabel = pinned == 1 ? "取消置顶" : "置顶";
-        String[] items = {"标签", pinLabel, "复制全文", "删除这篇笔记"};
+        final List<String> items = new ArrayList<>();
+        items.add("标签");
+        items.add(pinLabel);
+        if (clipKind != null) items.add("粘贴");
+        items.add("复制全文");
+        items.add("删除这篇笔记");
         new AlertDialog.Builder(this)
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    String action = items.get(which);
+                    if ("标签".equals(action)) {
                         editTags();
-                    } else if (which == 1) {
+                    } else if ("置顶".equals(action) || "取消置顶".equals(action)) {
                         if (id < 0) {
                             if (isEmptyDoc()) {
                                 toast("先写点内容再置顶");
@@ -558,7 +600,9 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                         pinned = pinned == 1 ? 0 : 1;
                         db.setPinned(id, pinned);
                         toast(pinned == 1 ? "已置顶" : "已取消置顶");
-                    } else if (which == 2) {
+                    } else if ("粘贴".equals(action)) {
+                        pasteClip();
+                    } else if ("复制全文".equals(action)) {
                         CharSequence cs = etBody.getText();
                         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("note", cs == null ? "" : cs.toString()));
@@ -637,24 +681,34 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
     }
 
     private ImageSpan makeImageSpan(String name) {
+        return makeImageSpan(name, true);
+    }
+
+    private NoteImageSpan makeImageSpan(String name, boolean big) {
         File f = new File(noteDir(), name);
         if (!f.exists()) return null;
         Bitmap bm = decodeSampled(f, 1080);
         if (bm == null) return null;
-        int maxW = getResources().getDisplayMetrics().widthPixels - dp(64);
+        int maxW, maxH;
+        if (big) {
+            maxW = getResources().getDisplayMetrics().widthPixels - dp(64);
+            maxH = dp(320);
+        } else {
+            maxW = dp(116);
+            maxH = dp(116);
+        }
         int w = bm.getWidth(), h = bm.getHeight();
         if (w > maxW && w > 0) {
             h = (int) ((long) h * maxW / w);
             w = maxW;
         }
-        int maxH = dp(320);
         if (h > maxH && h > 0) {
             w = (int) ((long) w * maxH / h);
             h = maxH;
         }
         BitmapDrawable d = new BitmapDrawable(getResources(), bm);
         d.setBounds(0, 0, Math.max(1, w), Math.max(1, h));
-        return new ImageSpan(d, name, ImageSpan.ALIGN_BASELINE);
+        return new NoteImageSpan(d, name, big);
     }
 
     // ---------- 加载 / 保存 ----------
@@ -700,7 +754,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                 JSONObject im = imgs.getJSONObject(i);
                 int p = im.optInt("p", -1);
                 if (p < 0 || p >= text.length()) continue;
-                ImageSpan span = makeImageSpan(im.optString("n"));
+                ImageSpan span = makeImageSpan(im.optString("n"), im.optBoolean("big", true));
                 if (span != null) ss.setSpan(span, p, p + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
@@ -740,6 +794,7 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         else if ("s".equals(t)) sp.setSpan(new StrikethroughSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("fg".equals(t)) sp.setSpan(new ForegroundColorSpan(color), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("bg".equals(t)) sp.setSpan(new BackgroundColorSpan(color), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        else if ("hr".equals(t)) sp.setSpan(new NoteRichEdit.DividerSpan(getResources().getDisplayMetrics().density), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("audio".equals(t) || "file".equals(t) || "loc".equals(t) || "link".equals(t)) {
             if (!v.isEmpty()) sp.setSpan(new NoteRichEdit.ItemSpan(t, v), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
@@ -776,12 +831,17 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
                     int a = ed.getSpanStart(s), b = ed.getSpanEnd(s);
                     if (b > a) spans.put(spanObj(s.kind, a, b, 0, s.value));
                 }
+                for (NoteRichEdit.DividerSpan s : ed.getSpans(0, ed.length(), NoteRichEdit.DividerSpan.class)) {
+                    int a = ed.getSpanStart(s), b = ed.getSpanEnd(s);
+                    if (b > a) spans.put(spanObj("hr", a, b, 0, null));
+                }
                 for (ImageSpan s : ed.getSpans(0, ed.length(), ImageSpan.class)) {
                     int a = ed.getSpanStart(s);
                     if (a >= 0 && a < ed.length() && ed.charAt(a) == '\uFFFC') {
                         JSONObject o = new JSONObject();
                         o.put("n", s.getSource() == null ? "" : s.getSource());
                         o.put("p", a);
+                        o.put("big", !(s instanceof NoteImageSpan) || ((NoteImageSpan) s).big);
                         imgs.put(o);
                     }
                 }
@@ -1108,11 +1168,20 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
 
     private void insertDivider() {
         Editable ed = etBody.getText();
+        if (ed == null) return;
         int pos = Math.max(0, Math.min(etBody.getSelectionStart(), ed.length()));
-        String s = "\n" + DIVIDER + "\n";
+        if (pos < 0) pos = ed.length();
+        String prefix = (pos > 0 && ed.charAt(pos - 1) != '\n') ? "\n" : "";
+        String marker = "\u200B";
+        String s = prefix + marker + "\n";
         ed.insert(pos, s);
-        etBody.setSelection(pos + s.length());
+        int mStart = pos + prefix.length();
+        ed.setSpan(new NoteRichEdit.DividerSpan(getResources().getDisplayMetrics().density),
+                mStart, mStart + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        etBody.setSelection(Math.min(mStart + 2, ed.length()));
         dirty = true;
+        tvState.setText("正在编辑…");
+        pushHistoryNow();
     }
 
     // ---------- 待办勾选 ----------
@@ -1698,5 +1767,180 @@ public class NoteEditActivity extends AppCompatActivity implements NoteRichEdit.
         if (pos < ed.length() && ed.charAt(pos) == '\uFFFC') ed.delete(pos, pos + 1);
         dirty = true;
         tvState.setText("正在编辑…");
+    }
+
+    // ---------- 长按菜单：图片 / 文件附件（剪切、复制、大图小图、删除） ----------
+
+    @Override
+    public void onAttachmentLongPress(ImageSpan span, int spanStart) {
+        if (span == null) return;
+        final String name = span.getSource();
+        if (name == null || name.isEmpty()) return;
+        final boolean isBig = !(span instanceof NoteImageSpan) || ((NoteImageSpan) span).big;
+        String sizeLabel = isBig ? "小图模式" : "大图模式";
+        String[] items = {"剪切", "复制", sizeLabel, "删除"};
+        new AlertDialog.Builder(this)
+                .setTitle("图片")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) {
+                        clipKind = "image";
+                        clipValue = name;
+                        clipLabel = name;
+                        deleteImage(spanStart);
+                        pushHistoryNow();
+                        toast("已剪切图片，可在右上角「⋮」→「粘贴」");
+                    } else if (w == 1) {
+                        clipKind = "image";
+                        clipValue = name;
+                        clipLabel = name;
+                        toast("已复制图片，可在右上角「⋮」→「粘贴」");
+                    } else if (w == 2) {
+                        toggleImageSize(spanStart, !isBig);
+                    } else {
+                        deleteImage(spanStart);
+                        pushHistoryNow();
+                        toast("已删除图片");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void toggleImageSize(int pos, boolean big) {
+        Editable ed = etBody.getText();
+        ImageSpan cur = imageSpanAt(ed, pos);
+        if (cur == null) return;
+        String name = cur.getSource();
+        if (name == null || name.isEmpty()) return;
+        NoteImageSpan ns = makeImageSpan(name, big);
+        if (ns == null) return;
+        ed.removeSpan(cur);
+        if (pos < ed.length() && ed.charAt(pos) == '\uFFFC') {
+            ed.setSpan(ns, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else {
+            return;
+        }
+        dirty = true;
+        tvState.setText("正在编辑…");
+        pushHistoryNow();
+        toast(big ? "已切换大图模式" : "已切换小图模式");
+    }
+
+    @Override
+    public void onItemLongPress(NoteRichEdit.ItemSpan span) {
+        if (span == null) return;
+        final Editable ed = etBody.getText();
+        if (ed == null) return;
+        final int a = ed.getSpanStart(span), b = ed.getSpanEnd(span);
+        if (a < 0 || b <= a) return;
+        final String label = ed.subSequence(a, b).toString();
+        if ("file".equals(span.kind)) {
+            String[] items = {"剪切", "复制", "大图模式", "删除"};
+            new AlertDialog.Builder(this)
+                    .setTitle("文件")
+                    .setItems(items, (d, w) -> {
+                        if (w == 0) {
+                            clipKind = "file";
+                            clipValue = span.value;
+                            clipLabel = label;
+                            removeItemSpan(span);
+                            toast("已剪切文件，可在右上角「⋮」→「粘贴」");
+                        } else if (w == 1) {
+                            clipKind = "file";
+                            clipValue = span.value;
+                            clipLabel = label;
+                            toast("已复制文件，可在右上角「⋮」→「粘贴」");
+                        } else if (w == 2) {
+                            openFile(span.value);
+                        } else {
+                            removeItemSpan(span);
+                            toast("已删除文件");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        } else if ("audio".equals(span.kind)) {
+            String[] items = {"剪切", "复制", "删除"};
+            new AlertDialog.Builder(this)
+                    .setTitle("录音")
+                    .setItems(items, (d, w) -> {
+                        if (w == 0) {
+                            clipKind = "audio";
+                            clipValue = span.value;
+                            clipLabel = label;
+                            removeItemSpan(span);
+                            toast("已剪切录音，可在右上角「⋮」→「粘贴」");
+                        } else if (w == 1) {
+                            clipKind = "audio";
+                            clipValue = span.value;
+                            clipLabel = label;
+                            toast("已复制录音，可在右上角「⋮」→「粘贴」");
+                        } else {
+                            removeItemSpan(span);
+                            toast("已删除录音");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        } else if ("loc".equals(span.kind)) {
+            new AlertDialog.Builder(this)
+                    .setItems(new String[]{"复制坐标", "删除"}, (d, w) -> {
+                        if (w == 0) {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("loc", span.value));
+                            toast("已复制坐标");
+                        } else {
+                            removeItemSpan(span);
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        } else if ("link".equals(span.kind)) {
+            new AlertDialog.Builder(this)
+                    .setItems(new String[]{"复制链接", "删除"}, (d, w) -> {
+                        if (w == 0) {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("link", span.value));
+                            toast("已复制链接");
+                        } else {
+                            removeItemSpan(span);
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        }
+    }
+
+    private void removeItemSpan(NoteRichEdit.ItemSpan span) {
+        Editable ed = etBody.getText();
+        if (ed == null) return;
+        int a = ed.getSpanStart(span), b = ed.getSpanEnd(span);
+        if (a < 0 || b <= a) return;
+        if (b < ed.length() && ed.charAt(b) == '\n') b++;
+        else if (a > 0 && ed.charAt(a - 1) == '\n') a--;
+        ed.removeSpan(span);
+        ed.delete(a, b);
+        dirty = true;
+        tvState.setText("正在编辑…");
+        pushHistoryNow();
+    }
+
+    private void pasteClip() {
+        if (clipKind == null || clipValue == null) {
+            toast("剪贴板里没有内容");
+            return;
+        }
+        if ("image".equals(clipKind)) {
+            insertImageAtCursor(clipValue);
+            pushHistoryNow();
+            toast("已粘贴图片");
+        } else if ("file".equals(clipKind) || "audio".equals(clipKind)) {
+            String label = clipLabel == null || clipLabel.isEmpty()
+                    ? ("file".equals(clipKind) ? "📎 文件（点击打开）" : "🎤 录音（点击播放）")
+                    : clipLabel;
+            insertItem(clipKind, clipValue, label);
+            pushHistoryNow();
+            toast("已粘贴" + ("file".equals(clipKind) ? "文件" : "录音"));
+        }
     }
 }

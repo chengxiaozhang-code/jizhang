@@ -29,6 +29,8 @@ import java.util.List;
  */
 public class NoteRender {
 
+    private static final int GRAY = 0xFF9AA5A0;
+
     /** 把内容解析成可直接给 TextView 显示的富文本。 */
     public static CharSequence buildRichText(Context ctx, String content, int imgMaxW, int imgMaxH) {
         String t = content == null ? "" : content.trim();
@@ -106,6 +108,7 @@ public class NoteRender {
         else if ("s".equals(t)) ss.setSpan(new StrikethroughSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("fg".equals(t)) ss.setSpan(new ForegroundColorSpan(color), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         else if ("bg".equals(t)) ss.setSpan(new BackgroundColorSpan(color), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        else if ("hr".equals(t)) ss.setSpan(new NoteRichEdit.DividerSpan(1.2f), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static ImageSpan makeImgSpan(Context ctx, String name, int maxW, int maxH) {
