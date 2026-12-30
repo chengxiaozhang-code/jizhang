@@ -510,6 +510,10 @@ public class ProfitActivity extends AppCompatActivity {
         s.append("  其他 ").append(f(r.optDouble("other", 0))).append("\n");
         s.append("变动成本合计：").append(f(r.optDouble("variable", 0))).append(" 元\n");
         s.append("\n── 结果 ──\n");
+        double totalCost = r.optDouble("fixed", 0) + r.optDouble("variable", 0);
+        double muVal = in.optDouble("mu", 0);
+        s.append("总成本合计：").append(f(totalCost)).append(" 元（固定成本 ").append(f(r.optDouble("fixed", 0))).append(" + 变动成本 ").append(f(r.optDouble("variable", 0))).append("）\n");
+        s.append("每亩成本：").append(muVal > 0 ? f(totalCost / muVal) : "0.00").append(" 元/亩（总成本 ÷ ").append(f(muVal)).append(" 亩）\n");
         s.append("真实利润：").append(f(r.optDouble("profit", 0))).append(" 元\n");
         s.append("每亩利润：").append(f(r.optDouble("perMu", 0))).append(" 元/亩\n");
         s.append("利润率：").append(f(r.optDouble("margin", 0))).append(" %\n");

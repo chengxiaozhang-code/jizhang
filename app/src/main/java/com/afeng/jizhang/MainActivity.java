@@ -121,9 +121,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             com.google.firebase.analytics.FirebaseAnalytics fa =
                     com.google.firebase.analytics.FirebaseAnalytics.getInstance(this);
             Bundle fb = new Bundle();
-            fb.putString("app_version", "3.13");
+            fb.putString("app_version", "3.14");
             fa.logEvent("app_open", fb);
-            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.13");
+            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.14");
         } catch (Exception ignored) {
         }
         checkUpdate();
