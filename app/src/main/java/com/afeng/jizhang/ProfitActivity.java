@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -76,17 +77,10 @@ public class ProfitActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(android.text.Editable s) {
-                if (!suppressRateRefill) autoFillFromBook();
+                if (!suppressRateRefill) { if (fillStart != null && fillEnd != null) autoFillRange(fillStart, fillEnd); else autoFillFromBook(); }
             }
         });
-        findViewById(R.id.btn_book_reload).setOnClickListener(v -> new DatePickerDialog(this,
-                (dp, y, m, d) -> {
-                    cal.set(y, m, d);
-                    btnDate.setText("日期：" + sdf.format(cal.getTime()));
-                    autoFillFromBook();
-                    toast("已按 " + sdf.format(cal.getTime()) + " 的记账本带入变动成本");
-                },
-                cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show());
+        findViewById(R.id.btn_book_reload).setOnClickListener(v -> showRangePicker());
         findViewById(R.id.btn_calc).setOnClickListener(v -> compute(true));
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
         findViewById(R.id.btn_history).setOnClickListener(v -> history());
@@ -149,13 +143,86 @@ public class ProfitActivity extends AppCompatActivity {
         return 4;
     }
 
-    /** 把记账本当天（当前所选日期）的每一笔支出按内容分类，自动填进变动成本 5 项。老币(基普)支出按当日锁定汇率折成人民币。 */
+    private String fillStart, fillEnd;
+
+    /** v3.12：点「重新从记账本带入」先选 起始日期～结束日期，范围内每一笔支出按内容分类带入。 */
+    private void showRangePicker() {
+        final String def = sdf.format(cal.getTime());
+        final String[] range = {fillStart != null ? fillStart : def, fillEnd != null ? fillEnd : (fillStart != null ? fillStart : def)};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (getResources().getDisplayMetrics().density * 20);
+        box.setPadding(pad, pad / 2, pad, 0);
+        final TextView tvStart = new TextView(this);
+        final TextView tvEnd = new TextView(this);
+        tvStart.setTextSize(16);
+        tvEnd.setTextSize(16);
+        tvStart.setPadding(0, pad / 2, 0, pad / 2);
+        tvEnd.setPadding(0, pad / 2, 0, pad / 2);
+        tvStart.setBackgroundResource(R.drawable.bg_note_box);
+        tvEnd.setBackgroundResource(R.drawable.bg_note_box);
+        final Runnable refresh = () -> {
+            tvStart.setText("起始日期：" + range[0]);
+            tvEnd.setText("结束日期：" + range[1]);
+        };
+        refresh.run();
+        tvStart.setOnClickListener(v -> openDatePicker(range[0], d -> { range[0] = d; refresh.run(); }));
+        tvEnd.setOnClickListener(v -> openDatePicker(range[1], d -> { range[1] = d; refresh.run(); }));
+        box.addView(tvStart);
+        box.addView(tvEnd);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("选择带入记账本的日期范围")
+                .setView(box)
+                .setPositiveButton("带入", null)
+                .setNegativeButton("取消", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (range[0].compareTo(range[1]) > 0) {
+                toast("起始日期不能晚于结束日期");
+                return;
+            }
+            dlg.dismiss();
+            fillStart = range[0];
+            fillEnd = range[1];
+            autoFillRange(fillStart, fillEnd);
+            toast(range[0].equals(range[1]) ? ("已按 " + range[0] + " 的记账本带入变动成本")
+                    : ("已按 " + range[0] + " 至 " + range[1] + " 的记账本带入变动成本"));
+        });
+    }
+
+    private interface DateCb {
+        void onPick(String date);
+    }
+
+    private void openDatePicker(String init, DateCb cb) {
+        Calendar c = Calendar.getInstance();
+        try {
+            c.setTime(sdf.parse(init));
+        } catch (Exception ignored) {
+        }
+        new DatePickerDialog(this, (dp, y, m, d) -> {
+            Calendar picked = Calendar.getInstance();
+            picked.set(y, m, d);
+            cb.onPick(sdf.format(picked.getTime()));
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    /** 把记账本当天（当前所选日期）的每一笔支出按内容分类，自动填进变动成本 5 项。 */
     private void autoFillFromBook() {
         String date = sdf.format(cal.getTime());
+        fillStart = date;
+        fillEnd = date;
+        autoFillRange(date, date);
+    }
+
+    /** v3.12：把记账本 start～end（含首尾）的每一笔支出按内容分类，填入变动成本 5 项。老币支出按汇率折人民币。 */
+    private void autoFillRange(String start, String end) {
+        String date = start.equals(end) ? start : (start + " 至 " + end);
         double rate = num(R.id.et_rate);
         if (rate <= 0) rate = 3400;
         DbHelper h = new DbHelper(this);
-        List<Entry> list = h.queryByDate(date);
+        List<Entry> list = h.queryByDateRange(start, end);
         h.close();
         // 0差旅 1油费 2过路 3罚款 4其他
         double[] yuan = new double[5];
@@ -509,7 +576,7 @@ public class ProfitActivity extends AppCompatActivity {
     private void loadInput(JSONObject in) {
         applyInput(in, true);
         compute(true);
-        tvBookSummary.setText("已载入历史记录：变动成本按当时保存的数，不覆盖。点「重新从记账本带入」可恢复为当前所选日期的记账本数据。");
+        tvBookSummary.setText("已载入历史记录：变动成本按当时保存的数，不覆盖。点「重新从记账本带入」可选择起始日期～结束日期，按范围恢复变动成本。");
         toast("已载入（员工底薪按当前出勤名册汇总）");
     }
 

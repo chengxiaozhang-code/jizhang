@@ -77,6 +77,19 @@ public class DbHelper extends SQLiteOpenHelper {
         return list;
     }
 
+    /** v3.12：按日期区间查每一笔（含首尾两天，日期格式 yyyy-MM-dd）。 */
+    public List<Entry> queryByDateRange(String start, String end) {
+        List<Entry> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,date,type,amount,content,photo,cur FROM entries WHERE date>=? AND date<=? ORDER BY date ASC, id ASC",
+                new String[]{start, end});
+        while (c.moveToNext()) {
+            list.add(new Entry(c.getLong(0), c.getString(1), c.getInt(2), c.getDouble(3), c.getString(4), c.getString(5), c.getInt(6)));
+        }
+        c.close();
+        return list;
+    }
+
     public List<Entry> queryAll() {
         List<Entry> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
