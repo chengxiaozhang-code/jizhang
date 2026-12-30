@@ -416,6 +416,7 @@ public class ProfitActivity extends AppCompatActivity {
 
         try {
             lastInput = new JSONObject();
+            lastInput.put("base", et(R.id.et_base).getText().toString().trim());
             lastInput.put("date", sdf.format(cal.getTime()));
             lastInput.put("mu", mu);
             lastInput.put("byMu", byMu);
@@ -470,6 +471,7 @@ public class ProfitActivity extends AppCompatActivity {
 
     private String detailText(JSONObject in, JSONObject r) {
         StringBuilder s = new StringBuilder();
+        if (!in.optString("base", "").isEmpty()) s.append("基地：").append(in.optString("base")).append("\n");
         s.append("日期：").append(in.optString("date")).append("\n");
         s.append("作业亩数：").append(f(in.optDouble("mu", 0))).append(" 亩\n");
         s.append("今日出勤：中国 ").append((int) in.optDouble("cnCount", 0))
@@ -540,7 +542,7 @@ public class ProfitActivity extends AppCompatActivity {
             ProfitDbHelper.PRec p = list.get(i);
             totalProfit += p.profit;
             totalMu += p.mu;
-            items[i] = p.date + "　利润 " + f(p.profit) + " 元　" + f(p.mu) + " 亩";
+            String baseName = ""; try { baseName = new JSONObject(p.input).optString("base", ""); } catch (Exception ignored) { } items[i] = (baseName.isEmpty() ? "" : baseName + "　") + p.date + "　利润 " + f(p.profit) + " 元　" + f(p.mu) + " 亩";
         }
         new AlertDialog.Builder(this)
                 .setTitle("核算历史　累计利润 " + f(totalProfit) + " 元 / " + f(totalMu) + " 亩")
@@ -591,6 +593,7 @@ public class ProfitActivity extends AppCompatActivity {
         }
         RadioGroup rg = findViewById(R.id.rg_mode);
         rg.check(in.optBoolean("byMu", true) ? R.id.rb_mu : R.id.rb_water);
+        et(R.id.et_base).setText(in.optString("base", ""));
         et(R.id.et_mu).setText(numStr(in.optDouble("mu", 0)));
         et(R.id.et_price_mu).setText(numStr(in.optDouble("priceMu", 0)));
         et(R.id.et_liters).setText(numStr(in.optDouble("liters", 0)));
@@ -618,13 +621,14 @@ public class ProfitActivity extends AppCompatActivity {
             String name = "飞防利润核算_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".xlsx";
             File file = new File(dir, name);
             List<Object[]> rows = new ArrayList<>();
-            rows.add(new Object[]{"日期", "收费方式", "作业亩数", "营收", "中国员工底薪", "老挝员工底薪",
+            rows.add(new Object[]{"基地", "日期", "收费方式", "作业亩数", "营收", "中国员工底薪", "老挝员工底薪",
                     "员工提成", "飞机折旧", "电池折旧", "固定成本合计", "差旅费", "油费", "过路费", "罚款",
                     "其他直接费用", "变动成本合计", "真实利润", "每亩利润", "利润率%"});
             for (ProfitDbHelper.PRec p : list) {
                 JSONObject in = new JSONObject(p.input);
                 JSONObject r = new JSONObject(p.result);
                 rows.add(new Object[]{
+                        in.optString("base", ""),
                         p.date,
                         in.optBoolean("byMu", true) ? "按亩" : "按水量",
                         p.mu,

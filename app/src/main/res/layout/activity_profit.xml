@@ -35,6 +35,30 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="基地名字（手填）">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_base"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="text"
+                android:maxLength="40" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <TextView
+            android:id="@+id/tv_hint_base"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:layout_marginStart="4dp"
+            android:text="手填这次作业的基地名字，例如 巴色基地；会一起显示在结果里。不填也可以算。"
+            android:textColor="@color/text_sub"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btn_p_date"
             style="@style/Widget.App.Button.Tonal"
@@ -293,7 +317,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
                     android:layout_marginStart="4dp"
-                    android:text="老挝员工底薪按这个汇率折人民币（基普÷汇率）。没有老挝员工出勤时不用改，保持 3400 就行；不能填 0。"
+                    android:text="老挝员工底薪、以及记账本里的老币（基普）支出，都按这个汇率折成人民币（基普÷汇率）。没有老挝员工也没记老币时不用改，保持 3400 就行；改这个数会自动重算变动成本；不能填 0。"
                     android:textColor="@color/text_sub"
                     android:textSize="12sp" />
 
