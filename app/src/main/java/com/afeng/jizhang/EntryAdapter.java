@@ -38,7 +38,7 @@ public class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.VH> {
     public void onBindViewHolder(@NonNull VH h, int position) {
         Entry e = data.get(position);
         h.date.setText(e.date);
-        h.content.setText(e.content);
+        h.content.setText(e.base != null && !e.base.isEmpty() ? e.content + "\n基地：" + e.base : e.content);
         List<String> ps = e.photoList();
         h.photo.setVisibility(ps.isEmpty() ? View.GONE : View.VISIBLE);
         h.photo.setText(ps.size() > 1 ? "📷 发票×" + ps.size() : "📷 发票");

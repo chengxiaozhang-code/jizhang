@@ -13,12 +13,17 @@ public class Entry {
     public String content;
     public String photo;   // 发票：旧版=单文件名；v1.6=JSON数组字符串（null=无）
     public int cur;        // v3.1 币种：0=人民币(元) 1=老挝基普(老币)
+    public String base;    // v3.17 基地标签，可空
 
     public Entry(long id, String date, int type, double amount, String content, String photo) {
-        this(id, date, type, amount, content, photo, 0);
+        this(id, date, type, amount, content, photo, 0, "");
     }
 
     public Entry(long id, String date, int type, double amount, String content, String photo, int cur) {
+        this(id, date, type, amount, content, photo, cur, "");
+    }
+
+    public Entry(long id, String date, int type, double amount, String content, String photo, int cur, String base) {
         this.id = id;
         this.date = date;
         this.type = type;
@@ -26,6 +31,7 @@ public class Entry {
         this.content = content;
         this.photo = photo;
         this.cur = cur;
+        this.base = base == null ? "" : base;
     }
 
     /** 兼容旧单图与新多图，返回文件名列表。 */

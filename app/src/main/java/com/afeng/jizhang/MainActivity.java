@@ -121,9 +121,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             com.google.firebase.analytics.FirebaseAnalytics fa =
                     com.google.firebase.analytics.FirebaseAnalytics.getInstance(this);
             Bundle fb = new Bundle();
-            fb.putString("app_version", "3.16");
+            fb.putString("app_version", "3.17");
             fa.logEvent("app_open", fb);
-            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.16");
+            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.17");
         } catch (Exception ignored) {
         }
         checkUpdate();
@@ -484,7 +484,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         data.clear();
         for (Entry e : all) {
             if (filterMonth != null && !e.date.startsWith(filterMonth)) continue;
-            if (!keyword.isEmpty() && !e.content.contains(keyword)) continue;
+            if (!keyword.isEmpty() && !((e.content == null ? "" : e.content) + " " + (e.base == null ? "" : e.base)).contains(keyword)) continue;
             data.add(e);
         }
         adapter.notifyDataSetChanged();
@@ -558,6 +558,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         final TextInputLayout tilAmount = view.findViewById(R.id.til_amount);
         final EditText etAmount = view.findViewById(R.id.et_amount);
         final EditText etContent = view.findViewById(R.id.et_content);
+        final EditText etBase = view.findViewById(R.id.et_base);
 
         rgCur.setOnCheckedChangeListener((g, id) ->
                 tilAmount.setHint(id == R.id.rb_cur_lak ? "金额（老币·基普）" : "金额（人民币·元）"));
@@ -581,6 +582,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             tilAmount.setHint(old.cur == 1 ? "金额（老币·基普）" : "金额（人民币·元）");
             etAmount.setText(String.format(Locale.CHINA, "%.2f", old.amount));
             etContent.setText(old.content);
+            etBase.setText(old.base == null ? "" : old.base);
         }
         btnDate.setText("日期：" + sdf.format(cal.getTime()));
         btnDate.setOnClickListener(v -> new DatePickerDialog(this,
@@ -617,11 +619,12 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     int type = rg.getCheckedRadioButtonId() == R.id.rb_income ? 1 : 0;
                     int cur = rgCur.getCheckedRadioButtonId() == R.id.rb_cur_lak ? 1 : 0;
                     String date = sdf.format(cal.getTime());
+                    String base = etBase.getText().toString().trim();
                     String packed = Entry.pack(dlgPhotos);
                     if (old == null) {
-                        db.insert(date, type, amount, content, packed, cur);
+                        db.insert(date, type, amount, content, packed, cur, base);
                     } else {
-                        db.update(old.id, date, type, amount, content, packed, cur);
+                        db.update(old.id, date, type, amount, content, packed, cur, base);
                         for (String p : old.photoList()) {
                             if (!dlgPhotos.contains(p)) deletePhoto(p);
                         }
@@ -697,7 +700,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             String money = String.format(Locale.CHINA, "%.2f", e.amount);
             String unit = e.cur == 1 ? "基普" : "元";
             String photo = e.photoList().isEmpty() ? "" : " · 发票" + e.photoList().size() + "张";
-            labels[i] = e.date + " · " + (e.type == 1 ? "收入" : "支出") + " " + money + unit
+            labels[i] = e.date + (e.base != null && !e.base.isEmpty() ? " · " + e.base : "")
+                    + " · " + (e.type == 1 ? "收入" : "支出") + " " + money + unit
                     + " · " + (e.content == null ? "" : e.content) + photo;
         }
         AlertDialog.Builder b = new AlertDialog.Builder(this);
@@ -822,7 +826,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             String name = "记账本_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".xlsx";
             File file = new File(dir, name);
             List<Object[]> rows = new ArrayList<>();
-            rows.add(new Object[]{"日期", "类型", "金额", "内容", "发票", "币种"});
+            rows.add(new Object[]{"日期", "类型", "金额", "内容", "发票", "币种", "基地"});
             List<XlsxWriter.Img> imgs = new ArrayList<>();
             double rate = rateLak();
             double in = 0, out = 0;
@@ -866,7 +870,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 for (XlsxWriter.Img im : rowImgs) im.rowHt = rowImgs.size() * 82;
                 imgs.addAll(rowImgs);
                 String mark = ps.isEmpty() ? "无" : ps.size() + "张";
-                rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content, mark, e.cur == 1 ? "老币" : "人民币"});
+                rows.add(new Object[]{e.date, e.type == 1 ? "收入" : "支出", e.amount, e.content, mark, e.cur == 1 ? "老币" : "人民币", e.base == null ? "" : e.base});
                 double yuan = e.cur == 1 ? e.amount / rate : e.amount;
                 if (e.type == 1) in += yuan;
                 else out += yuan;
@@ -936,7 +940,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                 }
                 Collections.sort(refs, (x, y) -> Long.compare(x.offY, y.offY));
                 int cur = r.length >= 6 && "老币".equals(r[5]) ? 1 : 0;
-                pending.add(new Object[]{r[0], "收入".equals(r[1]) ? 1 : 0, amt, r[3], refs, cur});
+                String base = r.length >= 7 && r[6] != null ? r[6].trim() : "";
+                pending.add(new Object[]{r[0], "收入".equals(r[1]) ? 1 : 0, amt, r[3], refs, cur, base});
                 photoCount += refs.size();
             }
             if (pending.isEmpty()) {
@@ -967,7 +972,7 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                                 } catch (Exception ignored) {
                                 }
                             }
-                            db.insert((String) p[0], (Integer) p[1], (Double) p[2], (String) p[3], Entry.pack(names), (Integer) p[5]);
+                            db.insert((String) p[0], (Integer) p[1], (Double) p[2], (String) p[3], Entry.pack(names), (Integer) p[5], (String) p[6]);
                             done++;
                         }
                         reload();
