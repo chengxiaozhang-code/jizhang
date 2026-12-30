@@ -12,4 +12,7 @@
     <files-path
         name="notefiles"
         path="notefiles/" />
+    <cache-path
+        name="update"
+        path="update/" />
 </paths>

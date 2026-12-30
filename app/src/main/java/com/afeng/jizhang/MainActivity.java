@@ -121,9 +121,9 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
             com.google.firebase.analytics.FirebaseAnalytics fa =
                     com.google.firebase.analytics.FirebaseAnalytics.getInstance(this);
             Bundle fb = new Bundle();
-            fb.putString("app_version", "3.14");
+            fb.putString("app_version", "3.15");
             fa.logEvent("app_open", fb);
-            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.14");
+            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().log("MainActivity opened, v3.15");
         } catch (Exception ignored) {
         }
         checkUpdate();
@@ -172,15 +172,8 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
                     if (isFinishing() || isDestroyed()) return;
                     new AlertDialog.Builder(MainActivity.this)
                             .setTitle("发现新版本 v" + remoteName)
-                            .setMessage("当前版本 v" + cur + "，最新版本 v" + remoteName + "。\n\n是否去下载更新？")
-                            .setPositiveButton("去下载", (d, w) -> {
-                                try {
-                                    startActivity(new Intent(Intent.ACTION_VIEW,
-                                            Uri.parse("https://github.com/chengxiaozhang-code/jizhang/releases/latest")));
-                                } catch (Exception ex) {
-                                    toast("打不开浏览器，请手动访问下载页");
-                                }
-                            })
+                            .setMessage("当前版本 v" + cur + "，最新版本 v" + remoteName + "。\n\n本次更新已准备好，点「立即更新」自动下载并安装，不用打开网页。")
+                            .setPositiveButton("立即更新", (d, w) -> downloadAndInstallUpdate(remoteName))
                             .setNegativeButton("以后再说", null)
                             .show();
                 });
@@ -192,10 +185,178 @@ public class MainActivity extends AppCompatActivity implements EntryAdapter.List
         }, "update-check").start();
     }
 
+    // ---------- 应用内更新：下载 APK 后直接拉起系统安装 ----------
+
+    private volatile boolean updateCancel = false;
+    private boolean updateDownloading = false;
+    private File pendingApk = null;
+    private AlertDialog updateDlg;
+    private android.widget.ProgressBar updatePb;
+    private TextView updatePctTv;
+
+    private void downloadAndInstallUpdate(final String remoteName) {
+        if (updateDownloading) return;
+        updateDownloading = true;
+        updateCancel = false;
+        final File dir = new File(getCacheDir(), "update");
+        if (!dir.exists()) dir.mkdirs();
+        final File apk = new File(dir, "jizhang_update.apk");
+        if (apk.exists()) apk.delete();
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (getResources().getDisplayMetrics().density * 22);
+        box.setPadding(pad, pad, pad, pad / 2);
+        TextView tip = new TextView(this);
+        tip.setText("正在下载新版本 v" + remoteName + "，下载完会自动弹出安装。");
+        tip.setTextSize(15);
+        box.addView(tip);
+        updatePb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        updatePb.setMax(100);
+        updatePb.setProgress(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = pad / 2;
+        box.addView(updatePb, lp);
+        updatePctTv = new TextView(this);
+        updatePctTv.setText("0%　已下载 0.0 MB");
+        updatePctTv.setTextSize(13);
+        updatePctTv.setPadding(0, pad / 4, 0, 0);
+        box.addView(updatePctTv);
+
+        updateDlg = new AlertDialog.Builder(this)
+                .setTitle("正在更新")
+                .setView(box)
+                .setNegativeButton("取消", (d, w) -> updateCancel = true)
+                .setCancelable(false)
+                .create();
+        updateDlg.show();
+
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            InputStream in = null;
+            FileOutputStream out = null;
+            try {
+                java.net.URL url = new java.net.URL("https://github.com/chengxiaozhang-code/jizhang/releases/download/latest/jizhang.apk");
+                conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "jizhang-android");
+                conn.setRequestProperty("Accept", "application/octet-stream");
+                int code = conn.getResponseCode();
+                // GitHub 偶发 302 跳到对象存储，手动再跟几次
+                int hops = 0;
+                while ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hops < 5) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null) break;
+                    conn.disconnect();
+                    conn = (java.net.HttpURLConnection) new java.net.URL(loc).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "jizhang-android");
+                    code = conn.getResponseCode();
+                    hops++;
+                }
+                if (code != 200) throw new Exception("下载地址返回 " + code);
+                long total = conn.getContentLengthLong();
+                in = conn.getInputStream();
+                out = new FileOutputStream(apk);
+                byte[] buf = new byte[16384];
+                long done = 0;
+                int n;
+                long lastUi = 0;
+                while ((n = in.read(buf)) > 0) {
+                    if (updateCancel) throw new Exception("已取消");
+                    out.write(buf, 0, n);
+                    done += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastUi > 120) {
+                        lastUi = now;
+                        final int pct = total > 0 ? (int) (done * 100 / total) : -1;
+                        final String mb = String.format(Locale.CHINA, "%.1f MB", done / 1048576.0)
+                                + (total > 0 ? " / " + String.format(Locale.CHINA, "%.1f MB", total / 1048576.0) : "");
+                        runOnUiThread(() -> {
+                            if (updateDlg == null || !updateDlg.isShowing()) return;
+                            if (pct >= 0) {
+                                updatePb.setIndeterminate(false);
+                                updatePb.setProgress(pct);
+                                updatePctTv.setText(pct + "%　已下载 " + mb);
+                            } else {
+                                updatePb.setIndeterminate(true);
+                                updatePctTv.setText("已下载 " + mb);
+                            }
+                        });
+                    }
+                }
+                out.flush();
+                out.close();
+                out = null;
+                in.close();
+                in = null;
+                if (apk.length() < 1024 * 1024) throw new Exception("安装包不完整");
+                runOnUiThread(() -> {
+                    updateDownloading = false;
+                    if (updateDlg != null && updateDlg.isShowing()) updateDlg.dismiss();
+                    toast("下载完成，正在打开安装");
+                    installApk(apk);
+                });
+            } catch (final Exception ex) {
+                if (out != null) try { out.close(); } catch (Exception ignored) {}
+                if (in != null) try { in.close(); } catch (Exception ignored) {}
+                if (apk.exists()) apk.delete();
+                runOnUiThread(() -> {
+                    updateDownloading = false;
+                    if (updateDlg != null && updateDlg.isShowing()) updateDlg.dismiss();
+                    toast(updateCancel ? "已取消更新" : ("更新失败：" + ex.getMessage()));
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "update-download").start();
+    }
+
+    private void installApk(final File apk) {
+        if (android.os.Build.VERSION.SDK_INT >= 26
+                && !getPackageManager().canRequestPackageInstalls()) {
+            pendingApk = apk;
+            new AlertDialog.Builder(this)
+                    .setTitle("开启安装权限")
+                    .setMessage("第一次自动更新，需要允许本应用安装安装包。点「去开启」后把「允许来自此来源的应用」打开，返回就会自动继续安装。")
+                    .setPositiveButton("去开启", (d, w) -> {
+                        try {
+                            Intent it = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName()));
+                            startActivity(it);
+                        } catch (Exception ex) {
+                            toast("打不开设置，请手动允许安装未知应用");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+            Intent it = new Intent(Intent.ACTION_VIEW);
+            it.setDataAndType(uri, "application/vnd.android.package-archive");
+            it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(it);
+        } catch (Exception ex) {
+            toast("无法打开安装界面：" + ex.getMessage());
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         updateTodoBadge();
+        if (pendingApk != null && android.os.Build.VERSION.SDK_INT >= 26
+                && getPackageManager().canRequestPackageInstalls()) {
+            File apk = pendingApk;
+            pendingApk = null;
+            installApk(apk);
+        }
     }
 
     private void updateTodoBadge() {

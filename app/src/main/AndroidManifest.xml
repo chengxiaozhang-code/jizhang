@@ -3,6 +3,8 @@
 
     <!-- 检查更新用（只读取版本号，失败静默） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 应用内下载新版本后直接安装 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 笔记模块用：录音、定位；老系统保存长图到相册需要存储权限 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
