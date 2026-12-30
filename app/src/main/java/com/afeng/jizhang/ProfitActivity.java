@@ -29,6 +29,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TreeSet;
 
 /**
  * 飞防单次作业真实利润核算（v3.0）
@@ -84,6 +85,7 @@ public class ProfitActivity extends AppCompatActivity {
         findViewById(R.id.btn_calc).setOnClickListener(v -> compute(true));
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
         findViewById(R.id.btn_history).setOnClickListener(v -> history());
+        findViewById(R.id.btn_p_summary).setOnClickListener(v -> showSummary());
         findViewById(R.id.btn_p_export).setOnClickListener(v -> exportExcel());
         findViewById(R.id.btn_emp).setOnClickListener(v ->
                 startActivity(new Intent(this, EmployeeActivity.class)));
@@ -534,22 +536,140 @@ public class ProfitActivity extends AppCompatActivity {
         }
     }
 
+    // ---------- 基地汇总：按基地统计亩数、营收、总成本、利润 ----------
+
+    private static String recBase(String inputJson) {
+        try {
+            return new JSONObject(inputJson).optString("base", "").trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void showSummary() {
+        final List<ProfitDbHelper.PRec> list = db.queryAll();
+        if (list.isEmpty()) {
+            toast("还没有保存过核算记录");
+            return;
+        }
+        TreeSet<String> months = new TreeSet<>();
+        for (ProfitDbHelper.PRec p : list) {
+            if (p.date != null && p.date.length() >= 7) months.add(p.date.substring(0, 7));
+        }
+        final String[] opts = new String[months.size() + 1];
+        opts[0] = "全部记录";
+        int idx = 1;
+        for (String m : months) opts[idx++] = m + "（按这个月汇总）";
+        new AlertDialog.Builder(this)
+                .setTitle("基地汇总：先选统计范围")
+                .setItems(opts, (d, which) -> showBaseSummary(list, which == 0 ? null : opts[which].substring(0, 7)))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showBaseSummary(List<ProfitDbHelper.PRec> all, String month) {
+        // base -> [次数, 亩数, 营收, 总成本, 利润]
+        java.util.LinkedHashMap<String, double[]> map = new java.util.LinkedHashMap<>();
+        for (ProfitDbHelper.PRec p : all) {
+            if (month != null && (p.date == null || !p.date.startsWith(month))) continue;
+            String b = recBase(p.input);
+            if (b.isEmpty()) b = "未填基地";
+            double[] v = map.get(b);
+            if (v == null) {
+                v = new double[5];
+                map.put(b, v);
+            }
+            v[0]++;
+            v[1] += p.mu;
+            v[2] += p.revenue;
+            v[3] += p.fixed + p.variable;
+            v[4] += p.profit;
+        }
+        if (map.isEmpty()) {
+            toast("这个范围没有核算记录");
+            return;
+        }
+        List<java.util.Map.Entry<String, double[]>> entries = new ArrayList<>(map.entrySet());
+        java.util.Collections.sort(entries, (a, b) -> Double.compare(b.getValue()[4], a.getValue()[4]));
+        StringBuilder sb = new StringBuilder();
+        sb.append("统计范围：").append(month == null ? "全部记录" : month).append("\n\n");
+        double tCnt = 0, tMu = 0, tRev = 0, tCost = 0, tProfit = 0;
+        for (java.util.Map.Entry<String, double[]> en : entries) {
+            double[] v = en.getValue();
+            tCnt += v[0];
+            tMu += v[1];
+            tRev += v[2];
+            tCost += v[3];
+            tProfit += v[4];
+            sb.append("【").append(en.getKey()).append("】\n")
+                    .append("核算 ").append((int) v[0]).append(" 次　总亩数 ").append(f(v[1])).append(" 亩\n")
+                    .append("营收 ").append(f(v[2])).append(" 元　总成本 ").append(f(v[3])).append(" 元\n")
+                    .append("利润 ").append(f(v[4])).append(" 元　每亩利润 ")
+                    .append(v[1] > 0 ? f(v[4] / v[1]) : "0.00").append(" 元/亩\n\n");
+        }
+        sb.append("━━ 合计 ━━\n")
+                .append("核算 ").append((int) tCnt).append(" 次　总亩数 ").append(f(tMu)).append(" 亩\n")
+                .append("营收 ").append(f(tRev)).append(" 元　总成本 ").append(f(tCost)).append(" 元\n")
+                .append("利润 ").append(f(tProfit)).append(" 元　每亩利润 ")
+                .append(tMu > 0 ? f(tProfit / tMu) : "0.00").append(" 元/亩");
+        new AlertDialog.Builder(this)
+                .setTitle("基地汇总")
+                .setMessage(sb.toString())
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
     private void history() {
         final List<ProfitDbHelper.PRec> list = db.queryAll();
         if (list.isEmpty()) {
             toast("还没有保存过核算记录");
             return;
         }
+        TreeSet<String> bases = new TreeSet<>();
+        TreeSet<String> months = new TreeSet<>();
+        for (ProfitDbHelper.PRec p : list) {
+            String b = recBase(p.input);
+            if (!b.isEmpty()) bases.add(b);
+            if (p.date != null && p.date.length() >= 7) months.add(p.date.substring(0, 7));
+        }
+        final String[] opts = {"全部记录", "按基地筛选", "按月份筛选"};
+        new AlertDialog.Builder(this)
+                .setTitle("核算历史：选择查看范围")
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) showHistoryList(list, "全部记录");
+                    else if (which == 1) {
+                        if (bases.isEmpty()) { toast("还没有填过基地名字的记录"); return; }
+                        final String[] ba = bases.toArray(new String[0]);
+                        new AlertDialog.Builder(this).setTitle("选基地").setItems(ba, (dd, w) -> {
+                            List<ProfitDbHelper.PRec> fl = new ArrayList<>();
+                            for (ProfitDbHelper.PRec p : list) if (ba[w].equals(recBase(p.input))) fl.add(p);
+                            showHistoryList(fl, "基地：" + ba[w]);
+                        }).setNegativeButton("取消", null).show();
+                    } else {
+                        final String[] ma = months.toArray(new String[0]);
+                        new AlertDialog.Builder(this).setTitle("选月份").setItems(ma, (dd, w) -> {
+                            List<ProfitDbHelper.PRec> fl = new ArrayList<>();
+                            for (ProfitDbHelper.PRec p : list) if (p.date != null && p.date.startsWith(ma[w])) fl.add(p);
+                            showHistoryList(fl, "月份：" + ma[w]);
+                        }).setNegativeButton("取消", null).show();
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void showHistoryList(List<ProfitDbHelper.PRec> list, String label) {
         double totalProfit = 0, totalMu = 0;
         String[] items = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             ProfitDbHelper.PRec p = list.get(i);
             totalProfit += p.profit;
             totalMu += p.mu;
-            String baseName = ""; try { baseName = new JSONObject(p.input).optString("base", ""); } catch (Exception ignored) { } items[i] = (baseName.isEmpty() ? "" : baseName + "　") + p.date + "　利润 " + f(p.profit) + " 元　" + f(p.mu) + " 亩";
+            String baseName = recBase(p.input);
+            items[i] = (baseName.isEmpty() ? "" : baseName + "　") + p.date + "　利润 " + f(p.profit) + " 元　" + f(p.mu) + " 亩";
         }
         new AlertDialog.Builder(this)
-                .setTitle("核算历史　累计利润 " + f(totalProfit) + " 元 / " + f(totalMu) + " 亩")
+                .setTitle(label + "　累计利润 " + f(totalProfit) + " 元 / " + f(totalMu) + " 亩")
                 .setItems(items, (d, which) -> showRecord(list.get(which)))
                 .setNegativeButton("关闭", null)
                 .show();

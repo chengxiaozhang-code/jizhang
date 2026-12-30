@@ -585,5 +585,14 @@
                 app:icon="@drawable/ic_export"
                 app:iconGravity="textStart" />
         </LinearLayout>
+        <Button
+            android:id="@+id/btn_p_summary"
+            style="@style/Widget.App.Button.Tonal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="基地汇总"
+            app:icon="@drawable/ic_chart"
+            app:iconGravity="textStart" />
     </LinearLayout>
 </ScrollView>
